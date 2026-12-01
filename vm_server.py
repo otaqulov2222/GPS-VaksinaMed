@@ -4555,6 +4555,10 @@ class _HeaderMap:
     def __iter__(self):
         return iter(self._m)
 
+    def __contains__(self, key):
+        # SimpleHTTPRequestHandler: "If-Modified-Since" in self.headers — 304 uchun kerak
+        return str(key).lower() in self._m
+
     def __getitem__(self, key):
         return self._m[str(key).lower()]
 
