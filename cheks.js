@@ -692,7 +692,13 @@ const VMCheks = {
 
   async load(fromPoll) {
     try {
-      const d = await vmApi('/api/office/cheks');
+      this._loadBusy = true;
+      let d;
+      try {
+        d = await vmApi('/api/office/cheks');
+      } finally {
+        this._loadBusy = false;
+      }
       const next = Array.isArray(d.items) ? d.items : [];
       const first = this.seenIds == null;
       if (first) this.seenIds = new Set();
@@ -1575,9 +1581,9 @@ const VMCheks = {
   startPoll() {
     if (this.pollTimer) return;
     this.pollTimer = setInterval(() => {
-      if (document.hidden) return;
+      if (document.hidden || this._loadBusy) return;
       this.load(true);
-    }, 700);
+    }, 3000);
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) this.load(true);
     });
@@ -1606,7 +1612,7 @@ const VMCheks = {
       const refreshed = Date.parse(String(x.ofdRefreshedAt || '').replace(' ', 'T'));
       const created = Date.parse(String(x.createdAt || x.paidAt || '').replace(' ', 'T'));
       const age = Number.isFinite(created) ? now - created : 0;
-      const gap = age > 86400000 ? 60000 : (age > 3600000 ? 15000 : 5000);
+      const gap = age > 86400000 ? 600000 : (age > 3600000 ? 60000 : 5000);
       if (Number.isFinite(refreshed) && now - refreshed < gap) return false;
       return true;
     }).slice(0, 4);

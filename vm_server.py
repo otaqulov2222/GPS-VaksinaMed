@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m151"
+VM_BUILD = "m152"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -528,9 +528,11 @@ class FilePersist:
     def put(self, key, value):
         path = self._path(key)
         tmp = path + ".tmp"
+        # indent= Python C-encoderni o'chiradi (katta bloblar 5-10x sekin) — ixcham yozamiz
+        raw = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
         with self.lock:
             with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(value, f, ensure_ascii=False, indent=2)
+                f.write(raw)
             os.replace(tmp, path)
 
     def keys(self, prefix=""):
@@ -1565,6 +1567,13 @@ class OfficeStore:
         self.seed_path = seed_path
         self.lock = threading.Lock()
         self._activity_cache = None
+        self._activity_dirty = False
+        self._activity_timer = None
+        self._activity_timer_lock = threading.Lock()
+        self._activity_save_lock = threading.Lock()
+        self._cheks_pub_cache = None
+        self._cheks_pub_lock = threading.Lock()
+        self._fuel_sync_at = {}
         self._ensure_pharmacies()
         self._ensure_settings()
 
@@ -2504,8 +2513,34 @@ class OfficeStore:
         items.sort(key=lambda r: str(r.get("paidAt") or r.get("createdAt") or ""), reverse=True)
         return items
 
+    CHEKS_PUB_TTL = 5.0
+
+    def _cheks_pub_entry(self):
+        """Cheklar ro'yxati sahifada tez-tez so'raladi — DB+JSON+sort ni har safar qilmaslik uchun qisqa kesh."""
+        now = time.time()
+        with self._cheks_pub_lock:
+            ent = self._cheks_pub_cache
+            if ent and now - ent["at"] < self.CHEKS_PUB_TTL:
+                return ent
+            gen = getattr(self, "_cheks_gen", 0)
+        items = [self._chek_pub(x) for x in self.cheks_list()]
+        raw = json.dumps(items, ensure_ascii=False, separators=(",", ":"))
+        ent = {
+            "at": now,
+            "items": items,
+            "etag": '"' + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20] + '"',
+        }
+        with self._cheks_pub_lock:
+            if getattr(self, "_cheks_gen", 0) == gen:
+                self._cheks_pub_cache = ent
+        return ent
+
     def cheks_public(self):
-        return [self._chek_pub(x) for x in self.cheks_list()]
+        return self._cheks_pub_entry()["items"]
+
+    def cheks_public_etag(self):
+        ent = self._cheks_pub_entry()
+        return ent["items"], ent["etag"]
 
     def _chek_pub(self, row):
         import cheks as chekmod
@@ -2513,6 +2548,9 @@ class OfficeStore:
 
     def _cheks_put(self, items):
         self._save("office:fuel-cheks-sandbox", {"items": (items or [])[:4000]})
+        with self._cheks_pub_lock:
+            self._cheks_gen = getattr(self, "_cheks_gen", 0) + 1
+            self._cheks_pub_cache = None
 
     def _apply_ofd_fields(self, row, ofd):
         import cheks as chekmod
@@ -2884,8 +2922,17 @@ class OfficeStore:
             self._save("fuel:month:" + month, cur_month)
             return True
 
-    def sync_all_cheks_to_fuel(self, month=None):
+    def sync_all_cheks_to_fuel(self, month=None, min_interval=0):
+        import cheks as chekmod
+
+        if min_interval:
+            now = time.time()
+            key = str(month or "*")
+            if now - self._fuel_sync_at.get(key, 0) < min_interval:
+                return 0
+            self._fuel_sync_at[key] = now
         items = self.cheks_list()
+        meta = None
         applied = 0
         for row in items:
             if not isinstance(row, dict) or row.get("fuelApplied"):
@@ -2893,10 +2940,22 @@ class OfficeStore:
             if not row.get("ofdOk") and as_num(row.get("amount")) <= 0:
                 continue
             if month:
-                import cheks as chekmod
                 ymd = chekmod._chek_ymd(row)
                 if not ymd or not ymd.startswith(str(month)):
                     continue
+            plate = str(row.get("plate") or "").strip()
+            if not plate:
+                continue
+            # apply_chek_to_fuel har chaqiruvda butun cheklar bazasini qayta o'qiydi —
+            # yozib bo'lmaydigan cheklarni shu yerda arzon filtrlaymiz
+            if meta is None:
+                meta = self.fuel_meta()
+            _mp, vmeta = self._find_vehicle_meta(meta, plate)
+            ext = chekmod.extract_fuel_from_chek(row, vmeta)
+            if not ext.get("ok"):
+                continue
+            if as_num(ext.get("gasIn")) <= 0 and as_num(ext.get("benzinIn")) <= 0:
+                continue
             if self.apply_chek_to_fuel(row.get("id")):
                 applied += 1
         return applied
@@ -3195,9 +3254,40 @@ class OfficeStore:
                 self._activity_cache.append(entry)
                 if len(self._activity_cache) > 1500:
                     self._activity_cache = self._activity_cache[-1500:]
-                self._save("office:activity-log", self._activity_cache)
+                self._activity_dirty = True
+            self._schedule_activity_flush()
         except Exception:
             pass
+
+    ACTIVITY_FLUSH_DELAY = 3.0
+
+    def _schedule_activity_flush(self):
+        # 1500 qatorli jurnalni har POST da DB+diskka yozish so'rovlarni sekinlashtirardi —
+        # bir necha soniyada bir marta, fonda yozamiz
+        with self._activity_timer_lock:
+            if self._activity_timer is not None:
+                return
+            t = threading.Timer(self.ACTIVITY_FLUSH_DELAY, self._flush_activity)
+            t.daemon = True
+            self._activity_timer = t
+            t.start()
+
+    def _flush_activity(self):
+        with self._activity_timer_lock:
+            self._activity_timer = None
+        with self._activity_save_lock:
+            with self.lock:
+                if not self._activity_dirty or self._activity_cache is None:
+                    return
+                snap = list(self._activity_cache)
+                self._activity_dirty = False
+            try:
+                self._save("office:activity-log", snap)
+            except Exception as e:
+                print("[WARN] activity-log save:", e)
+                with self.lock:
+                    self._activity_dirty = True
+                self._schedule_activity_flush()
 
     def activity_list(self, limit=500):
         with self.lock:
@@ -4528,7 +4618,13 @@ def dispatch_http(method, path, headers, body=b"", client_ip="127.0.0.1"):
     return status, out_headers, out_body
 
 
-_ACTIVITY_SKIP = {"/api/ping", "/api/map/snap-live", "/api/map/snap-route", "/api/support/chat"}
+_ACTIVITY_SKIP = {
+    "/api/ping",
+    "/api/map/snap-live",
+    "/api/map/snap-route",
+    "/api/support/chat",
+    "/api/office/cheks/refresh",
+}
 
 
 def _record_http_activity(handler, ctx, obj):
@@ -4668,13 +4764,21 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
 
     def end_headers(self):
         path = (self.path or "").split("?", 1)[0].lower()
+        override = getattr(self, "_cache_override", None)
+        if override:
+            self._cache_override = None
         # Hech qachon JS/CSS/HTML/API ni immutable qilma — CDN 401 ni 24s zaharlardi
-        if (
+        if override:
+            self.send_header("Cache-Control", override)
+        elif (
             path.startswith("/api/")
-            or path.endswith((".html", ".js", ".css", ".map"))
+            or path.endswith((".html", ".map"))
             or path in ("/", "")
         ):
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate")
+        elif path.endswith((".js", ".css")):
+            # Saqlab, har safar Last-Modified bilan tekshiradi: o'zgarmagan bo'lsa 304 (bo'sh javob)
+            self.send_header("Cache-Control", "private, no-cache")
         elif is_production() and path.endswith(
             (".svg", ".woff", ".woff2", ".png", ".jpg", ".webp", ".ico")
         ):
@@ -4744,7 +4848,26 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(raw)
 
-    def send_json(self, obj, code=200, set_cookie=None, clear_cookie=False):
+    def if_none_match(self, etag):
+        """Brauzer shu ETag bilan keshdagi nusxani so'rasa — 304 qaytaramiz (nginx gzip W/ qo'shadi)."""
+        inm = str(self.headers.get("If-None-Match") or "")
+        if not etag or not inm:
+            return False
+        for tok in inm.split(","):
+            tok = tok.strip()
+            if tok.startswith("W/"):
+                tok = tok[2:].strip()
+            if tok == etag or tok == "*":
+                return True
+        return False
+
+    def send_not_modified(self, etag):
+        self._cache_override = "private, no-cache"
+        self.send_response(304)
+        self.send_header("ETag", etag)
+        self.end_headers()
+
+    def send_json(self, obj, code=200, set_cookie=None, clear_cookie=False, etag=None):
         try:
             if code < 400 and isinstance(obj, dict) and obj.get("ok") is not False:
                 ctx = getattr(self, "_audit_ctx", None)
@@ -4767,6 +4890,9 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
                 "Set-Cookie",
                 f"{COOKIE}=; {self.cookie_attrs(0)}",
             )
+        if etag:
+            self.send_header("ETag", etag)
+            self._cache_override = "private, no-cache"
         self.end_headers()
         self.wfile.write(raw)
 
@@ -6177,7 +6303,11 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             sess = self.require_ops_read()
             if not sess:
                 return
-            self.send_json({"ok": True, "sandbox": True, "monitor": True, "items": OFFICE.cheks_public()})
+            items, etag = OFFICE.cheks_public_etag()
+            if self.if_none_match(etag):
+                self.send_not_modified(etag)
+                return
+            self.send_json({"ok": True, "sandbox": True, "monitor": True, "items": items}, etag=etag)
             return
 
         if path == "/api/office/cheks/qr":
@@ -6239,7 +6369,7 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
                 self.send_json({"ok": False, "error": "Haydovchi faqat o'z kabinetidan ko'radi"}, 403)
                 return
             try:
-                OFFICE.sync_all_cheks_to_fuel(month)
+                OFFICE.sync_all_cheks_to_fuel(month, min_interval=30)
             except Exception as _sync_err:
                 print("[CHEK SYNC ERR]", _sync_err)
             data = OFFICE.fuel_month(month)
