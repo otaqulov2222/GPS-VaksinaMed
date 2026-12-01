@@ -2514,19 +2514,30 @@ class OfficeStore:
         return items
 
     CHEKS_PUB_TTL = 5.0
+    CHEKS_VER_KEY = "office:fuel-cheks-ver"
+
+    def _cheks_ver(self):
+        try:
+            v = self._load(self.CHEKS_VER_KEY, {})
+            return str((v or {}).get("v") or "") if isinstance(v, dict) else ""
+        except Exception:
+            return ""
 
     def _cheks_pub_entry(self):
-        """Cheklar ro'yxati sahifada tez-tez so'raladi — DB+JSON+sort ni har safar qilmaslik uchun qisqa kesh."""
+        """Cheklar ro'yxati sahifada tez-tez so'raladi — DB+JSON+sort ni har safar qilmaslik uchun qisqa kesh.
+        Kichik versiya kaliti bir nechta worker/jarayon bo'lsa ham eski ro'yxat qaytmasligini kafolatlaydi."""
         now = time.time()
+        ver = self._cheks_ver()
         with self._cheks_pub_lock:
             ent = self._cheks_pub_cache
-            if ent and now - ent["at"] < self.CHEKS_PUB_TTL:
+            if ent and ent.get("ver") == ver and now - ent["at"] < self.CHEKS_PUB_TTL:
                 return ent
             gen = getattr(self, "_cheks_gen", 0)
         items = [self._chek_pub(x) for x in self.cheks_list()]
         raw = json.dumps(items, ensure_ascii=False, separators=(",", ":"))
         ent = {
             "at": now,
+            "ver": ver,
             "items": items,
             "etag": '"' + hashlib.sha1(raw.encode("utf-8")).hexdigest()[:20] + '"',
         }
@@ -2548,6 +2559,10 @@ class OfficeStore:
 
     def _cheks_put(self, items):
         self._save("office:fuel-cheks-sandbox", {"items": (items or [])[:4000]})
+        try:
+            self._save(self.CHEKS_VER_KEY, {"v": "%d-%d" % (time.time_ns(), os.getpid())})
+        except Exception as e:
+            print("[WARN] cheks ver save:", e)
         with self._cheks_pub_lock:
             self._cheks_gen = getattr(self, "_cheks_gen", 0) + 1
             self._cheks_pub_cache = None
