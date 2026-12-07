@@ -126,6 +126,7 @@ function vmApplyRoleNav(user) {
     if (!user) return;
     const staff = vmCanViewOps(user);
     const drv = vmIsDriver(user);
+    const isPro = user.role === 'admin_pro';
 
     document.querySelectorAll('.staff-only').forEach((el) => {
         el.style.display = staff ? '' : 'none';
@@ -136,6 +137,19 @@ function vmApplyRoleNav(user) {
         el.style.display = drv ? '' : 'none';
         if (!drv) el.setAttribute('hidden', 'hidden');
         else el.removeAttribute('hidden');
+    });
+    // Audit va boshqa Admin Pro bo‘limlari — faqat admin_pro
+    document.querySelectorAll('.pro-only').forEach((el) => {
+        if (isPro) {
+            el.style.display = '';
+            el.style.visibility = 'visible';
+            el.removeAttribute('hidden');
+            el.removeAttribute('aria-hidden');
+        } else {
+            el.style.display = 'none';
+            el.setAttribute('hidden', 'hidden');
+            el.setAttribute('aria-hidden', 'true');
+        }
     });
 
     // Eski id lar (profile/index)
@@ -334,6 +348,44 @@ function vmEnsurePanelNav() {
     });
 }
 
+function vmEnsureAuditNav() {
+    const path = (location.pathname || '').replace(/\\/g, '/');
+    const onAudit = /\/audit(\.html)?$/.test(path);
+    const isPro = !!(window.VM_USER && window.VM_USER.role === 'admin_pro');
+
+    document.querySelectorAll('.nav-rail .nav-links').forEach((nav) => {
+        let link = nav.querySelector('a[href="/audit"], a[href="/audit.html"], #nav-audit');
+        if (!isPro) {
+            if (link) link.remove();
+            return;
+        }
+        if (!link) {
+            link = document.createElement('a');
+            link.href = '/audit';
+            link.className = 'nav-link pro-only';
+            link.id = 'nav-audit';
+            link.textContent = 'Oxirgi amallar';
+            const panel = nav.querySelector('#btn-admin-panel, a[href="/admin"], a[href="/admin.html"], a[href="admin.html"]');
+            const chek = nav.querySelector('#nav-chek, a[href="/chek"]');
+            if (chek) chek.insertAdjacentElement('afterend', link);
+            else if (panel) panel.insertAdjacentElement('afterend', link);
+            else nav.appendChild(link);
+        } else {
+            link.href = '/audit';
+            link.id = link.id || 'nav-audit';
+            link.textContent = 'Oxirgi amallar';
+            link.classList.add('pro-only', 'nav-link');
+        }
+        link.removeAttribute('hidden');
+        link.removeAttribute('aria-hidden');
+        link.style.display = '';
+        link.style.visibility = 'visible';
+        link.classList.toggle('on', onAudit);
+        if (onAudit) link.setAttribute('aria-current', 'page');
+        else link.removeAttribute('aria-current');
+    });
+}
+
 function vmEnsureChekNav() {
     const path = (location.pathname || '').replace(/\\/g, '/');
     const onChek = /\/chek\/?$/.test(path);
@@ -395,6 +447,7 @@ function vmApplyChrome(user) {
     vmEnsureDavomatNav();
     vmEnsurePanelNav();
     vmEnsureChekNav();
+    vmEnsureAuditNav();
     const name = document.getElementById('tb-user-name');
     const role = document.getElementById('tb-user-role');
     const panel = document.getElementById('btn-admin-panel');

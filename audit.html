@@ -83,6 +83,7 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
 .au-cat.c-chek { background: #f5f3ff; color: #6d28d9; border-color: #ddd6fe; }
 .au-cat.c-foydalanuvchi { background: #fef2f2; color: #b91c1c; border-color: #fecaca; }
 .au-cat.c-dorixona { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
+.au-cat.c-vhk { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
 .au-cat.c-kirish { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
 .au-act { font-weight: 600; color: var(--ink); }
 .au-det { color: #475569; max-width: 360px; overflow-wrap: anywhere; }
@@ -128,7 +129,7 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
       </label>
       <div class="tb-page">
         <div class="tb-title">Oxirgi amallar (Audit)</div>
-        <div class="tb-sub">Faqat Admin Pro uchun · tizimdagi barcha o‘zgarishlar jurnali</div>
+        <div class="tb-sub">Admin Pro · kim / qaysi bo‘lim / nima o‘zgardi — to‘liq jurnal</div>
       </div>
       <div class="acts"></div>
     </header>
@@ -153,8 +154,9 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
               <option value="actions" selected>Faqat amallar (kirishsiz)</option>
               <option value="">Barchasi (kirishlar bilan)</option>
               <option value="davomat">Davomat</option>
-              <option value="yoqilgi">Yoqilg‘i</option>
+              <option value="yoqilgi">Yoqilg‘i / Mashina-narx</option>
               <option value="hujjat">Hujjat</option>
+              <option value="vhk">VHK / Dashboard</option>
               <option value="chek">Chek</option>
               <option value="dorixona">Dorixona</option>
               <option value="foydalanuvchi">Foydalanuvchi</option>
@@ -192,7 +194,7 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
   </div>
 </div>
 
-<script src="auth.js?v=45"></script>
+<script src="auth.js?v=48"></script>
 <script>
 'use strict';
 let AU_ROWS = [];
@@ -222,7 +224,7 @@ function auRoleLabel(r) {
 
 function auCatLabel(c) {
   const m = {
-    davomat: 'Davomat', yoqilgi: "Yoqilg'i", hujjat: 'Hujjat',
+    davomat: 'Davomat', yoqilgi: "Yoqilg'i", hujjat: 'Hujjat', vhk: 'VHK',
     chek: 'Chek', dorixona: 'Dorixona', foydalanuvchi: 'Foydalanuvchi',
     vazifa: 'Vazifa', kirish: 'Kirish', tizim: 'Tizim', eksport: 'Eksport'
   };
@@ -321,6 +323,7 @@ document.addEventListener('DOMContentLoaded', async () => {
     return;
   }
   window.VM_USER = me;
+  if (typeof vmApplyChrome === 'function') vmApplyChrome(me);
   await auLoad();
   ['au-q', 'au-who', 'au-cat', 'au-when'].forEach((id) => {
     const el = document.getElementById(id);

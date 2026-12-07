@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m157"
+VM_BUILD = "m158"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -3488,6 +3488,10 @@ class OfficeStore:
 
     def save_fuel_meta(self, body):
         cur = self.fuel_meta()
+        before_veh = cur.get("vehicles") if isinstance(cur.get("vehicles"), dict) else {}
+        before_docs = cur.get("docs") if isinstance(cur.get("docs"), dict) else {}
+        before_veh = {str(k): dict(v) for k, v in before_veh.items() if isinstance(v, dict)}
+        before_docs = {str(k): dict(v) for k, v in before_docs.items() if isinstance(v, dict)}
         if isinstance(body.get("vehicles"), dict):
             # MERGE (upsert) — to'liq REPLACE emas.
             # Sabab: bir brauzer eski meta bilan saveMonth qilsa yangi haydovchi o'chib ketardi.
@@ -3716,6 +3720,60 @@ class OfficeStore:
 
                 cur["docs"] = merged_docs
         self._save("fuel:meta", cur)
+        # Audit: nima o'zgardi (karta / hujjat / qo'shish / o'chirish)
+        try:
+            after_veh = cur.get("vehicles") if isinstance(cur.get("vehicles"), dict) else {}
+            after_docs = cur.get("docs") if isinstance(cur.get("docs"), dict) else {}
+            bits = []
+            added = [p for p in after_veh.keys() if p not in before_veh]
+            removed = [p for p in before_veh.keys() if p not in after_veh]
+            if added:
+                bits.append("qo'shildi: " + ", ".join(list(added)[:8]))
+            if removed:
+                bits.append("o'chirildi: " + ", ".join(list(removed)[:8]))
+            card_chg = []
+            name_chg = []
+            for p, rec in after_veh.items():
+                if not isinstance(rec, dict):
+                    continue
+                old = before_veh.get(p) if isinstance(before_veh.get(p), dict) else {}
+                oc = str((old or {}).get("card") or "").strip()
+                nc = str(rec.get("card") or "").strip()
+                if oc != nc:
+                    if nc:
+                        card_chg.append("%s→••%s" % (p, nc[-4:] if len(nc) >= 4 else nc))
+                    else:
+                        card_chg.append("%s→(bo'sh)" % p)
+                on = str((old or {}).get("name") or "").strip()
+                nn = str(rec.get("name") or "").strip()
+                if on and nn and on != nn:
+                    name_chg.append("%s: %s→%s" % (p, on[:24], nn[:24]))
+            if card_chg:
+                bits.append("karta: " + ", ".join(card_chg[:8]))
+            if name_chg:
+                bits.append("haydovchi: " + ", ".join(name_chg[:6]))
+            doc_chg = []
+            for p, rec in after_docs.items():
+                if not isinstance(rec, dict):
+                    continue
+                old = before_docs.get(p) if isinstance(before_docs.get(p), dict) else {}
+                for key, label in (
+                    ("insurance", "sug'urta"),
+                    ("tech", "texnik"),
+                    ("ads", "reklama"),
+                    ("cylinder", "ballon"),
+                ):
+                    nd = rec.get(key) if isinstance(rec.get(key), dict) else {}
+                    od = (old or {}).get(key) if isinstance((old or {}).get(key), dict) else {}
+                    ndue = str((nd or {}).get("due") or "").strip()
+                    odue = str((od or {}).get("due") or "").strip()
+                    if ndue != odue:
+                        doc_chg.append("%s %s: %s→%s" % (p, label, odue or "—", ndue or "—"))
+            if doc_chg:
+                bits.append("hujjat: " + ", ".join(doc_chg[:8]))
+            self._last_fuel_meta_audit = " · ".join(bits)[:220] if bits else ""
+        except Exception:
+            self._last_fuel_meta_audit = ""
         # Mashina NARX dagi haydovchi → Davomat/login user ismi
         try:
             veh = cur.get("vehicles") if isinstance(cur.get("vehicles"), dict) else {}
@@ -4903,18 +4961,54 @@ def _record_http_activity(handler, ctx, obj):
         cat, act = "yoqilgi", "Yoqilg'i oyi saqlandi"
         detail = f"Oy: {body.get('month') or ''}"
     elif path == "/api/office/fuel/meta":
-        if "docs" in str(body.keys()).lower():
-            cat, act = "hujjat", "Avtopark / Hujjatlar saqlandi"
+        vehicles = body.get("vehicles") if isinstance(body.get("vehicles"), dict) else {}
+        docs = body.get("docs") if isinstance(body.get("docs"), dict) else {}
+        has_docs = bool(docs)
+        has_veh = bool(vehicles)
+        if has_docs and not has_veh:
+            cat, act = "hujjat", "Hujjat muddatlari saqlandi / tahrirlandi"
+        elif has_docs and has_veh:
+            cat, act = "yoqilgi", "Avtopark + hujjatlar saqlandi"
         else:
-            cat, act = "yoqilgi", "Yoqilg'i normalari / avtopark saqlandi"
-        v_cnt = len(body.get("vehicles") or {}) if isinstance(body.get("vehicles"), dict) else 0
-        if v_cnt:
-            detail = f"{v_cnt} ta mashina"
+            cat, act = "yoqilgi", "Mashina / narx / karta saqlandi"
+        bits = []
+        if has_veh:
+            bits.append("%d ta mashina" % len(vehicles))
+            card_bits = []
+            for plate, rec in list(vehicles.items())[:30]:
+                if not isinstance(rec, dict):
+                    continue
+                c = str(rec.get("card") or "").strip()
+                if c:
+                    last4 = c[-4:] if len(c) >= 4 else c
+                    card_bits.append("%s=••%s" % (plate, last4))
+            if card_bits:
+                bits.append("karta: " + ", ".join(card_bits[:10]))
+        if has_docs:
+            due_n = 0
+            for rec in docs.values():
+                if not isinstance(rec, dict):
+                    continue
+                for key in ("insurance", "tech", "ads", "cylinder"):
+                    block = rec.get(key) if isinstance(rec.get(key), dict) else {}
+                    if str((block or {}).get("due") or "").strip():
+                        due_n += 1
+            bits.append("hujjat sanalari: %d" % due_n)
+        extra = str((ctx or {}).get("detail_extra") or "").strip()
+        if extra:
+            bits.append(extra)
+        detail = " · ".join(bits)[:240]
     elif path == "/api/office/fuel/restore":
         cat, act = "yoqilgi", "Zaxira nusxadan tiklandi"
     elif path == "/api/office/fuel/import":
         cat, act = "yoqilgi", "Excel dan import qilindi"
         detail = str(body.get("month") or "")
+    elif path == "/api/office/report":
+        cat, act = "vhk", "VHK / Dashboard hisobot saqlandi"
+        cars = body.get("cars") if isinstance(body.get("cars"), dict) else {}
+        detail = ("Sana: %s · %d ta mashina" % (body.get("date") or "", len(cars)))[:240]
+    elif path == "/api/office/dashboard-settings":
+        cat, act = "tizim", "Dashboard sozlamalari saqlandi"
     elif path == "/api/office/cheks/scan":
         cat, act = "chek", "Chek qo'shildi / skaner qilindi"
         detail = f"{body.get('plate') or ''} · №{body.get('receiptNo') or ''}".strip(" ·№")
@@ -4935,10 +5029,10 @@ def _record_http_activity(handler, ctx, obj):
         items = body.get("pharmacies") if isinstance(body.get("pharmacies"), list) else []
         detail = f"{len(items)} ta dorixona" if items else ""
     elif path == "/api/office/review":
-        cat, act = "tizim", f"To'xtash holati o'zgartirildi ({body.get('status') or ''})"
+        cat, act = "vhk", f"To'xtash holati o'zgartirildi ({body.get('status') or ''})"
         detail = f"{body.get('car') or ''} · {body.get('date') or ''}".strip(" ·")
     elif path == "/api/office/departure/note":
-        cat, act = "tizim", "Yuk chiqishi izohi saqlandi"
+        cat, act = "vhk", "Yuk chiqishi izohi saqlandi"
         detail = f"{body.get('car') or ''} · {body.get('date') or ''}".strip(" ·")
     elif path == "/api/office/gps/sync":
         cat, act = "tizim", "GPS ma'lumotlar yangilandi"
@@ -7419,6 +7513,9 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             if self.deny_driver_write(sess):
                 return
             meta = OFFICE.save_fuel_meta(body)
+            extra = str(getattr(OFFICE, "_last_fuel_meta_audit", "") or "").strip()
+            if extra and isinstance(getattr(self, "_audit_ctx", None), dict):
+                self._audit_ctx["detail_extra"] = extra
             self.send_json({"ok": True, "meta": meta})
             return
 
