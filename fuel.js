@@ -1103,16 +1103,10 @@ function applyDocsSeedToMeta() {
       }
     });
   });
-  if (!changed) return Promise.resolve(false);
-  return saveMeta()
-    .then(() => {
-      toast('Bo\'sh hujjat muddatlari to\'ldirildi');
-      return true;
-    })
-    .catch((e) => {
-      console.warn('docs seed save', e);
-      return false;
-    });
+  // Faqat xotirada to'ldiramiz — har safar seed ni serverga yozib yubormaymiz
+  // (bo'sh docs o'chib ketganda eski seed qayta "yonib" ketmasin).
+  // Saqlash: foydalanuvchi sana o'zgartirganda yoki «O'zgarishlarni saqlash» da.
+  return Promise.resolve(changed);
 }
 
 async function loadAll() {

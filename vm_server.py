@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m155"
+VM_BUILD = "m156"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -2511,7 +2511,9 @@ class OfficeStore:
             },
         )
         if isinstance(data.get("docs"), list):
-            data["docs"] = {}
+            # Eski format — o'chirmaymiz, bo'sh dictga aylantiramiz lekin log yozamiz
+            print("[WARN] fuel:meta docs list format — expected dict, ignoring list to avoid wipe")
+            data["docs"] = data.get("_docs_backup") if isinstance(data.get("_docs_backup"), dict) else {}
         # Eski xato short ('o\'g\'li'/ism) → boshidagi so'z; buyruq '-га' ni tozalash
         vehicles = data.get("vehicles")
         if isinstance(vehicles, dict) and vehicles:
@@ -3618,37 +3620,53 @@ class OfficeStore:
                 incoming[p] = item
 
             prev_docs = cur.get("docs") if isinstance(cur.get("docs"), dict) else {}
-            # Canonical plate bo'yicha dublikatlarni yig'ish
-            merged_docs = {}
-            by_compact = {}
-            for plate, rec in prev_docs.items():
-                if not isinstance(rec, dict):
-                    continue
-                p = str(plate).strip()[:32]
-                if not p:
-                    continue
-                ck = _doc_compact(p)
-                if ck in by_compact:
-                    old_p = by_compact[ck]
-                    merged_docs[old_p] = _merge_doc_item(merged_docs.get(old_p, {}), rec)
-                else:
-                    by_compact[ck] = p
-                    merged_docs[p] = dict(rec)
 
-            for plate, rec in incoming.items():
-                ck = _doc_compact(plate)
-                if ck in by_compact:
-                    old_p = by_compact[ck]
-                    merged_docs[old_p] = _merge_doc_item(merged_docs.get(old_p, {}), rec)
-                    # Afzal kalit: bo'shliqli "01 331 MLA"
-                    if " " in plate and plate != old_p:
-                        merged_docs[plate] = merged_docs.pop(old_p)
+            def _filled_dues(docs_map):
+                n_filled = 0
+                for rec in (docs_map or {}).values():
+                    if not isinstance(rec, dict):
+                        continue
+                    for key in ("insurance", "tech", "ads", "cylinder"):
+                        block = rec.get(key) if isinstance(rec.get(key), dict) else {}
+                        if str((block or {}).get("due") or "").strip():
+                            n_filled += 1
+                return n_filled
+
+            # Himoya: kelayotgan docs hammasi bo'sh, eskiida esa sanalar bor → eski saqlansin
+            if _filled_dues(incoming) == 0 and _filled_dues(prev_docs) > 0:
+                print("[WARN] fuel:meta docs save ignored — incoming empty, keeping previous docs")
+            else:
+                # Canonical plate bo'yicha dublikatlarni yig'ish
+                merged_docs = {}
+                by_compact = {}
+                for plate, rec in prev_docs.items():
+                    if not isinstance(rec, dict):
+                        continue
+                    p = str(plate).strip()[:32]
+                    if not p:
+                        continue
+                    ck = _doc_compact(p)
+                    if ck in by_compact:
+                        old_p = by_compact[ck]
+                        merged_docs[old_p] = _merge_doc_item(merged_docs.get(old_p, {}), rec)
+                    else:
+                        by_compact[ck] = p
+                        merged_docs[p] = dict(rec)
+
+                for plate, rec in incoming.items():
+                    ck = _doc_compact(plate)
+                    if ck in by_compact:
+                        old_p = by_compact[ck]
+                        merged_docs[old_p] = _merge_doc_item(merged_docs.get(old_p, {}), rec)
+                        # Afzal kalit: bo'shliqli "01 331 MLA"
+                        if " " in plate and plate != old_p:
+                            merged_docs[plate] = merged_docs.pop(old_p)
+                            by_compact[ck] = plate
+                    else:
                         by_compact[ck] = plate
-                else:
-                    by_compact[ck] = plate
-                    merged_docs[plate] = rec
+                        merged_docs[plate] = rec
 
-            cur["docs"] = merged_docs
+                cur["docs"] = merged_docs
         self._save("fuel:meta", cur)
         # Mashina NARX dagi haydovchi → Davomat/login user ismi
         try:
