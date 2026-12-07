@@ -634,19 +634,34 @@ const VMCheks = {
     return '';
   },
 
-  /* Karta raqami yo'qmi (bank tomonidan to'langan lekin raqam kiritilmagan) */
+  /* OFD kartasi yo'qmi va park kartasi ham tasdiqlanmaganmi */
   needsCard(r) {
-    if (!r || !r.ofdOk) return false;        // OFD hali kelmagan — kutamiz
+    if (!r || !r.ofdOk) return false;
     const isCard = r.cardTotal > 0 || r.payMethod === 'Bank kartasi' || r.cardType;
-    if (!isCard) return false;               // naqd to'lov — karta shart emas
-    return !r.cardLast4 && !r.cardNumber;    // karta bor lekin raqam yo'q
+    if (!isCard) return false;
+    if (r.cardLast4 || r.cardNumber) return false;          // OFD / tasdiqlangan
+    if (r.cardMatch === 'mismatch') return true;
+    return true; // OFD bermadi — park kartasini ko'rsatamiz / tasdiqlash kerak
+  },
+
+  cardMatchBadge(r) {
+    if (!r) return '';
+    if (r.cardMatch === 'ok') return '<span class="chek-card-match ok">✓ Park kartasi bilan mos</span>';
+    if (r.cardMatch === 'mismatch') return '<span class="chek-card-match bad">⚠ Boshqa karta — park kartasiga mos emas!</span>';
+    if (r.cardMatch === 'ofd_missing' && r.fleetCardLast4) {
+      return '<span class="chek-card-match warn">OFD raqam bermadi · park kartasi: •••• ' + this.esc(r.fleetCardLast4) + '</span>';
+    }
+    if (r.cardMatch === 'fleet_missing' && r.cardLast4) {
+      return '<span class="chek-card-match warn">Parkda karta yo‘q — Boshqaruvga kiriting</span>';
+    }
+    return '';
   },
 
   preferRow(old, neu) {
     if (!old) return neu;
     if (!neu) return old;
     const out = Object.assign({}, old, neu);
-    const keys = ['amount', 'merchant', 'inn', 'items', 'address', 'cardType', 'cardNumber', 'cardLast4', 'cardSource', 'ofdLat', 'ofdLng', 'payMethod', 'kkmName', 'vatTotal', 'cardTotal', 'cashTotal', 'qr', 'terminalId', 'receiptNo', 'plate'];
+    const keys = ['amount', 'merchant', 'inn', 'items', 'address', 'cardType', 'cardNumber', 'cardLast4', 'cardSource', 'fleetCard', 'fleetCardLast4', 'cardMatch', 'cardExpected', 'cardExpectedLast4', 'ofdLat', 'ofdLng', 'payMethod', 'kkmName', 'vatTotal', 'cardTotal', 'cashTotal', 'qr', 'terminalId', 'receiptNo', 'plate'];
     keys.forEach((k) => {
       const nv = neu[k];
       const ov = old[k];
@@ -1252,23 +1267,23 @@ const VMCheks = {
     const amtVal = r.amount != null && r.amount !== '' && Number.isFinite(Number(r.amount))
       ? String(Math.round(Number(r.amount))) : '';
     const cTypeVal = String(r.cardType || 'UZCARD').toUpperCase();
-    const cardEditFields = `
-      <label>Karta oxirgi 4 raqami (yoki 8600••••1234)</label>
-      <input type="text" id="chek-manual-card" maxlength="24" inputmode="numeric" placeholder="masalan 1234" value="${this.esc(r.cardLast4 || r.cardNumber || '')}">
-      <label>Karta turi</label>
-      <select id="chek-manual-cardtype" style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;margin-bottom:8px;font:inherit">
-        <option value="UZCARD"${cTypeVal === 'UZCARD' ? ' selected' : ''}>UZCARD</option>
-        <option value="HUMO"${cTypeVal === 'HUMO' ? ' selected' : ''}>HUMO</option>
-        <option value="VISA"${cTypeVal === 'VISA' ? ' selected' : ''}>VISA</option>
-        <option value="Mastercard"${cTypeVal === 'MASTERCARD' ? ' selected' : ''}>Mastercard</option>
-      </select>`;
-    const manual = forPreview ? '' : (r.ofdOk ? `<details class="chek-p-manual"${this.needsCard(r) ? ' open' : ''}>
-      <summary>Karta raqamini kiritish / tahrirlash</summary>
-      <p>OFD chekida karta oxirgi 4 raqami bo‘lmasa, qog‘oz chekdagi karta raqamini shu yerga saqlang.</p>
+    const ofdLocked = r.cardSource === 'ofd' && !!(r.cardLast4 || r.cardNumber);
+    const fleet4 = String(r.fleetCardLast4 || r.cardExpectedLast4 || '').trim();
+    const fleetMask = String(r.fleetCard || r.cardExpected || (fleet4 ? ('•••• ' + fleet4) : '')).trim();
+    // Qo'lda ixtiyoriy raqam YO'Q — faqat park kartasini tasdiqlash (paddeshka oldini olish)
+    const cardEditFields = ofdLocked
+      ? `<p style="margin:0;color:#0f7a3e;font-size:12px;font-weight:700">OFD dan kelgan karta o‘zgartirilmaydi.</p>`
+      : (fleet4
+        ? `<p>OFD raqam bermadi. Qog‘ozdagi oxirgi 4 raqam <b>${this.esc(fleet4)}</b> (park kartasi) bilan mosmi?</p>
+           <input type="hidden" id="chek-manual-card" value="${this.esc(fleet4)}">
+           <input type="hidden" id="chek-manual-cardtype" value="${this.esc(cTypeVal)}">
+           <button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save">Ha — park kartasi (•••• ${this.esc(fleet4)})</button>`
+        : `<p style="color:#9a5b00">Avval <b>Boshqaruv → Mashina va narx</b> da shu mashina uchun kompaniya kartasini kiriting. Qo‘lda istalgan raqam yozish mumkin emas.</p>`);
+    const manual = forPreview ? '' : (r.ofdOk ? `<details class="chek-p-manual"${this.needsCard(r) && !ofdLocked ? ' open' : ''}>
+      <summary>Karta nazorati</summary>
       ${cardEditFields}
-      <button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save">Karta raqamini saqlash</button>
     </details>` : `<details class="chek-p-manual" ${badTerm || kind === 'wait' ? 'open' : ''}>
-      <summary>OFD kechiksa — FM ni qayta yozish / summa / karta</summary>
+      <summary>OFD kechiksa — FM ni qayta yozish / summa</summary>
       <p>Avvalo qog‘ozdagi <b>FM</b> (14 belgi) to‘g‘riligini tekshiring. Yoki summani qo‘lda saqlang.</p>
       <button type="button" class="btn btn-light chek-scan-alt" id="chek-retry-fm">FM bilan qayta kiritish</button>
       <label>Summa (so‘m)</label>
@@ -1276,20 +1291,31 @@ const VMCheks = {
       <label>Stansiya nomi</label>
       <input type="text" id="chek-manual-mer" placeholder="Zapravka nomi" value="${this.esc(r.merchant || '')}">
       ${cardEditFields}
-      <button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save">Saqlash</button>
+      ${!ofdLocked && fleet4 ? '' : (!ofdLocked && !fleet4 ? '' : `<button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save">Saqlash</button>`)}
+      ${!ofdLocked && !fleet4 ? `<button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save">Summani saqlash</button>` : ''}
     </details>`);
-    // Karta nazorat: OFD kelgan, karta bilan to'langan lekin raqam yo'q → ogohlantirish
     const noCard = this.needsCard(r);
-    const cardRowClass = noCard ? ' chek-row-nocard' : '';
-    const cardValStr = cardStr
-      ? ((r.cardType ? r.cardType + ' \u00b7 ' : '') + cardStr
-         + (r.cardSource === 'ofd' ? ' (OFD)' : (r.cardSource === 'manual' ? ' (Q\u02BB\u006Flda)' : '')))
-      : (r.cardType ? (r.cardType + ' \u00b7 kiritilmagan \u26A0') : '\u2014');
-    const cardAlertHtml = noCard
-      ? `<div class="chek-card-alert">\u26A0 <b>Karta raqami kiritilmagan.</b> ` +
-        `Qog\u02BBoz chekdagi oxirgi 4 raqamni yozing \u2014 xodim o\u02BBz kartasidan to\u02BBlagan ` +
-        `yoki boshqa shaxs kartasidanmi? Pastdagi <b>Karta raqamini kiritish</b> bandini oching.</div>`
-      : '';
+    const mismatch = r.cardMatch === 'mismatch';
+    const cardRowClass = (noCard || mismatch) ? ' chek-row-nocard' : '';
+    let cardValStr = '';
+    if (cardStr) {
+      cardValStr = (r.cardType ? r.cardType + ' · ' : '') + cardStr
+        + (r.cardSource === 'ofd' ? ' (OFD)' : (r.cardSource === 'fleet' ? ' (Park)' : (r.cardSource === 'manual' ? ' (Qo‘lda)' : '')));
+    } else if (fleetMask) {
+      cardValStr = (r.cardType ? r.cardType + ' · ' : '') + fleetMask + ' (park · OFD bermadi)';
+    } else if (r.cardType) {
+      cardValStr = r.cardType + ' · OFD raqam bermadi ⚠';
+    } else {
+      cardValStr = '—';
+    }
+    let cardAlertHtml = this.cardMatchBadge(r) || '';
+    if (mismatch) {
+      cardAlertHtml = `<div class="chek-card-alert bad">⚠ <b>Boshqa karta!</b> OFD: ${this.esc(cardStr || ('•••• ' + (r.cardLast4 || '')))} · Park: ${this.esc(fleetMask || '—')}. Xodim o‘z / sherik kartasidan to‘lagan bo‘lishi mumkin.</div>`;
+    } else if (noCard && fleet4) {
+      cardAlertHtml = `<div class="chek-card-alert">OFD karta raqamini bermadi. Qog‘oz chekdagi oxirgi 4 raqam park kartasi (<b>•••• ${this.esc(fleet4)}</b>) bilan mosligini tekshiring — pastdan tasdiqlang. Istalgan raqam yozib bo‘lmaydi.</div>`;
+    } else if (noCard && !fleet4) {
+      cardAlertHtml = `<div class="chek-card-alert">⚠ OFD karta bermadi va parkda ham karta yo‘q. Avval <b>Boshqaruv → Mashina va narx</b> da kompaniya kartasini kiriting.</div>`;
+    }
 
     const ofdLink = this.ofdLinkOf(r);
     const qrId = String(r.id || r.fiscalSign || r.receiptNo || '').slice(0, 40);
@@ -1330,6 +1356,7 @@ const VMCheks = {
       <div class="chek-p-row"><span>Chek №</span><b>${this.esc(r.receiptNo || '—')}</b></div>
       <div class="chek-p-row"><span>FB</span><b>${this.esc(r.fiscalSign || '—')}</b></div>
       <div class="chek-p-row${cardRowClass}"><span>Karta</span><b>${this.esc(cardValStr)}</b></div>
+      ${fleetMask && cardStr && r.cardMatch !== 'ofd_missing' ? `<div class="chek-p-row"><span>Park kartasi</span><b>${this.esc(fleetMask)}</b></div>` : ''}
       ${cardAlertHtml}
       ${(r.ofdLat != null && r.ofdLng != null) ? `<div class="chek-p-row"><span>Zapravka GPS</span><b><a href="https://maps.google.com/?q=${encodeURIComponent(r.ofdLat + ',' + r.ofdLng)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1;text-decoration:underline">${this.esc(Number(r.ofdLat).toFixed(5) + ', ' + Number(r.ofdLng).toFixed(5))}</a></b></div>` : ''}
       <div class="chek-pill ${kind}" style="margin:12px auto 0;">${this.esc(this.ofdLabel(r))}</div>
@@ -2739,7 +2766,7 @@ const VMCheks = {
 
   paperSig(r) {
     if (!r) return '';
-    return [r.id, r.ofdOk, r.amount, r.merchant, r.inn, r.cardNumber, r.cardLast4, r.cardType, r.cardSource, r.ofdLat, r.ofdLng, (r.items || []).length, r.ofdNote, this.paperFromScan, this.paperDup].join('|');
+    return [r.id, r.ofdOk, r.amount, r.merchant, r.inn, r.cardNumber, r.cardLast4, r.cardType, r.cardSource, r.fleetCardLast4, r.cardMatch, r.ofdLat, r.ofdLng, (r.items || []).length, r.ofdNote, this.paperFromScan, this.paperDup].join('|');
   },
 
   openPaper(row, fromScan, dup, opts) {

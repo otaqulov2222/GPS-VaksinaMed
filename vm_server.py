@@ -2604,9 +2604,66 @@ class OfficeStore:
         ent = self._cheks_pub_entry()
         return ent["items"], ent["etag"]
 
+    def _fleet_card_for_plate(self, plate):
+        """Boshqaruv (fuel:meta) dagi mashina kartasi — firibgarlik nazorati uchun."""
+        import cheks as chekmod
+
+        plate = str(plate or "").strip()
+        if not plate:
+            return "", "", ""
+        try:
+            meta = self.fuel_meta() or {}
+        except Exception:
+            meta = {}
+        _k, vmeta = self._find_vehicle_meta(meta, plate)
+        raw = str((vmeta or {}).get("card") or "").strip()
+        if not raw:
+            return "", "", ""
+        mask, last4 = chekmod.normalize_card_number(raw)
+        return raw, mask or raw, last4
+
+    def _enrich_chek_card_match(self, row):
+        """OFD kartasi vs park (kompaniya) kartasini solishtirish."""
+        if not isinstance(row, dict):
+            return row
+        raw, mask, last4 = self._fleet_card_for_plate(row.get("plate"))
+        if last4:
+            row["fleetCard"] = mask or raw
+            row["fleetCardLast4"] = last4
+        else:
+            row["fleetCard"] = ""
+            row["fleetCardLast4"] = ""
+        ofd4 = str(row.get("cardLast4") or "").strip()
+        # OFD karta bermasa — park kartasini kutilyotgan qiymat sifatida ko'rsatamiz (soxta emas)
+        if not ofd4 and last4 and (
+            row.get("cardTotal") not in (None, "", 0, 0.0)
+            or str(row.get("payMethod") or "") in ("Bank kartasi", "Aralash")
+            or row.get("cardType")
+        ):
+            # Faqat ko'rsatish uchun — cardSource ni 'ofd' qilmaymiz
+            row["cardExpected"] = mask or ("•••• " + last4)
+            row["cardExpectedLast4"] = last4
+            row["cardExpectedSource"] = "fleet"
+        else:
+            row["cardExpected"] = ""
+            row["cardExpectedLast4"] = ""
+            row["cardExpectedSource"] = ""
+        if ofd4 and last4:
+            row["cardMatch"] = "ok" if ofd4 == last4 else "mismatch"
+        elif ofd4 and not last4:
+            row["cardMatch"] = "fleet_missing"
+        elif (not ofd4) and last4:
+            row["cardMatch"] = "ofd_missing"
+        else:
+            row["cardMatch"] = "unknown"
+        return row
+
     def _chek_pub(self, row):
         import cheks as chekmod
-        return chekmod.public_chek_row(row) if row else row
+        if not row:
+            return row
+        out = chekmod.public_chek_row(row)
+        return self._enrich_chek_card_match(out)
 
     def _cheks_put(self, items):
         self._save("office:fuel-cheks-sandbox", {"items": (items or [])[:4000]})
@@ -3204,6 +3261,9 @@ class OfficeStore:
                 row["merchant"] = str(patch.get("merchant"))[:180]
                 row["manual"] = True
             if "cardNumber" in patch or "cardLast4" in patch:
+                # OFD dan kelgan kartani qo'lda o'zgartirish mumkin emas (paddeshka oldini olish)
+                if str(row.get("cardSource") or "") == "ofd" and row.get("cardLast4"):
+                    return None, "OFD kartasini qo‘lda o‘zgartirish mumkin emas"
                 raw_c = patch.get("cardNumber") if "cardNumber" in patch else patch.get("cardLast4")
                 if str(raw_c or "").strip() == "":
                     row["cardNumber"] = ""
@@ -3213,9 +3273,24 @@ class OfficeStore:
                     c_mask, c_last4 = chekmod.normalize_card_number(raw_c)
                     if not c_last4:
                         return None, "Karta oxirgi 4 raqami noto'g'ri"
+                    # Faqat park (Boshqaruv) dagi kompaniya kartasiga teng bo'lsa qabul
+                    _raw, _mask, fleet4 = self._fleet_card_for_plate(row.get("plate"))
+                    if fleet4 and c_last4 != fleet4:
+                        return None, (
+                            "Bu karta parkdagi kompaniya kartasiga mos emas (•••• %s). "
+                            "Boshqaruv → Mashina va narx da to‘g‘ri kartani saqlang yoki OFD dan kelishini kuting."
+                            % fleet4
+                        )
+                    if not fleet4:
+                        return None, (
+                            "Avval Boshqaruv → Mashina va narx da shu mashina uchun kompaniya kartasini kiriting. "
+                            "Qo‘lda istalgan raqam yozish mumkin emas."
+                        )
                     row["cardNumber"] = c_mask
                     row["cardLast4"] = c_last4
-                    row["cardSource"] = "manual"
+                    row["cardSource"] = "fleet"
+                    row["cardUpdatedBy"] = str(username or "")[:40]
+                    row["cardUpdatedAt"] = iso_now()
             if patch.get("cardType"):
                 row["cardType"] = str(patch.get("cardType"))[:40]
             row["updatedAt"] = iso_now()

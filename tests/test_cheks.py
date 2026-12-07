@@ -233,5 +233,36 @@ class CheksParseTest(unittest.TestCase):
         self.assertTrue(r.get("needFm"))
 
 
+    def test_dig_card_from_nested_ofd(self):
+        data = {
+            "data": {
+                "cashTotal": 0,
+                "cardTotal": 72160,
+                "extraInfo": {
+                    "companyName": "GENIAL INVEST",
+                    "paymentType": 2,
+                    "cardType": "1",
+                    "maskedPan": "8600••••4412",
+                },
+                "paymentDetails": [{"name": "2METAN", "amount": 12.55, "price": 72160}],
+            }
+        }
+        d = cheks.parse_ofd_payment(data)
+        self.assertEqual(d["cardLast4"], "4412")
+        self.assertEqual(d["cardSource"], "ofd")
+        self.assertIn("4412", d["cardNumber"])
+
+    def test_extract_card_from_html_text(self):
+        html = "<html><body><p>PL.KARTA UZCARD</p><p>8600 **** 7788</p><p>JAMI: 10000</p></body></html>"
+        d = cheks.parse_ofd_html(html)
+        self.assertEqual(d["cardLast4"], "7788")
+        self.assertEqual(d["cardSource"], "ofd")
+
+    def test_normalize_card_last4(self):
+        mask, last4 = cheks.normalize_card_number("8600144412345678")
+        self.assertEqual(last4, "5678")
+        self.assertIn("8600", mask)
+
+
 if __name__ == "__main__":
     unittest.main()

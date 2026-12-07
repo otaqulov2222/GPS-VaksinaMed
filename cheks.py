@@ -299,6 +299,70 @@ def normalize_card_number(raw):
     return f"•••• {last4}", last4
 
 
+_CARD_KEY_RE = re.compile(
+    r"(card.?number|card.?pan|masked.?pan|masked.?card|card.?mask|pan|last.?4|card.?last|taxi.?info.?card)",
+    re.I,
+)
+_CARD_MASK_RE = re.compile(
+    r"(?:(?:\d{4})\s*[*\u2022•xX.]{2,8}\s*(\d{4})|(?:[*•xX]{4}|XXXX)\s*(\d{4})|(?:UZCARD|HUMO|VISA|MC|MASTERCARD)\s*[:\-]?\s*(\d{4})\b)",
+    re.I,
+)
+
+
+def dig_card_from_obj(obj, depth=0):
+    """OFD JSON ichidan karta maskasini chuqur qidiradi (KKM maydon nomlari turlicha)."""
+    if depth > 6 or obj is None:
+        return "", ""
+    if isinstance(obj, (str, int, float)):
+        s = str(obj).strip()
+        if not s or len(s) > 80:
+            return "", ""
+        m = _CARD_MASK_RE.search(s)
+        if m:
+            return normalize_card_number(s)
+        digits = re.sub(r"\D", "", s)
+        if re.fullmatch(r"\d{4}", s) or (digits and re.fullmatch(r"\d{13,19}", digits)):
+            return normalize_card_number(s)
+        return "", ""
+    if isinstance(obj, dict):
+        # Avvalo aniq kalitlar
+        for k, v in obj.items():
+            if not _CARD_KEY_RE.search(str(k or "")):
+                continue
+            mask, last4 = normalize_card_number(v)
+            if last4:
+                return mask, last4
+        for v in obj.values():
+            mask, last4 = dig_card_from_obj(v, depth + 1)
+            if last4:
+                return mask, last4
+    elif isinstance(obj, (list, tuple)):
+        for it in obj[:60]:
+            mask, last4 = dig_card_from_obj(it, depth + 1)
+            if last4:
+                return mask, last4
+    return "", ""
+
+
+def extract_card_from_text(text):
+    """Qog'oz/HTML matndan karta maskasi (8600••••1234 / ****1234)."""
+    s = str(text or "")
+    if not s:
+        return "", ""
+    m = _CARD_MASK_RE.search(s)
+    if not m:
+        # Ba'zi cheklarda faqat "Karta: 1234" yoki "PL.KARTA 1234"
+        m2 = re.search(r"(?:karta|card|pan)\s*[:№]?\s*(\d{4})\b", s, re.I)
+        if m2:
+            return normalize_card_number(m2.group(1))
+        return "", ""
+    last4 = next((g for g in m.groups() if g), "")
+    if not last4:
+        return "", ""
+    chunk = m.group(0)
+    return normalize_card_number(chunk)
+
+
 def _manual_hit_rec(parsed, ofd, sign):
     return {
         "qr": parsed["qr"],
@@ -584,7 +648,10 @@ def _to_som(val):
 
 def parse_ofd_html(raw_html):
     html = str(raw_html or "")
-    out = {"merchant": "", "inn": "", "amount": None, "items": []}
+    out = {
+        "merchant": "", "inn": "", "amount": None, "items": [],
+        "cardNumber": "", "cardLast4": "", "cardSource": "", "cardType": "",
+    }
     if not html.strip():
         return out
 
@@ -593,12 +660,26 @@ def parse_ofd_html(raw_html):
         try:
             data = json.loads(htmlmod.unescape(mjson.group(1)))
             _merge_json_receipt(out, data)
+            pay = parse_ofd_payment(data)
+            if pay.get("cardLast4") and not out.get("cardLast4"):
+                out["cardNumber"] = pay.get("cardNumber") or ""
+                out["cardLast4"] = pay.get("cardLast4") or ""
+                out["cardSource"] = "ofd"
+            if pay.get("cardType") and not out.get("cardType"):
+                out["cardType"] = pay.get("cardType")
         except Exception:
             pass
 
     for m in re.finditer(r"window\.__[A-Z_]+__\s*=\s*(\{.*?\});", html, re.S):
         try:
-            _merge_json_receipt(out, json.loads(m.group(1)))
+            blob = json.loads(m.group(1))
+            _merge_json_receipt(out, blob)
+            if not out.get("cardLast4"):
+                c_mask, c_last4 = dig_card_from_obj(blob)
+                if c_last4:
+                    out["cardNumber"] = c_mask
+                    out["cardLast4"] = c_last4
+                    out["cardSource"] = "ofd"
         except Exception:
             pass
 
@@ -638,6 +719,15 @@ def parse_ofd_html(raw_html):
                 if not re.search(r"QR|soliq|ofd|check|chek", line, re.I):
                     out["merchant"] = line[:180]
                     break
+
+    if not out.get("cardLast4"):
+        c_mask, c_last4 = extract_card_from_text(text)
+        if not c_last4:
+            c_mask, c_last4 = extract_card_from_text(html)
+        if c_last4:
+            out["cardNumber"] = c_mask
+            out["cardLast4"] = c_last4
+            out["cardSource"] = "ofd"
     return out
 
 
@@ -752,12 +842,22 @@ def parse_ofd_payment(data):
     raw_cnum = (
         extra.get("cardNumber")
         or extra.get("taxiInfoCardNumber")
+        or extra.get("maskedPan")
+        or extra.get("maskedCard")
+        or extra.get("cardMask")
+        or extra.get("cardPan")
         or blob.get("cardNumber")
+        or blob.get("maskedPan")
         or extra.get("pan")
         or blob.get("pan")
         or ""
     )
     c_mask, c_last4 = normalize_card_number(raw_cnum)
+    if not c_last4:
+        # Ba'zi KKM nested / boshqa nom bilan beradi — chuqur qidiruv
+        c_mask, c_last4 = dig_card_from_obj(blob)
+    if not c_last4:
+        c_mask, c_last4 = dig_card_from_obj(extra)
     if c_last4:
         out["cardNumber"] = c_mask
         out["cardLast4"] = c_last4
@@ -997,6 +1097,39 @@ def fetch_ofd_api(parsed, timeout=8, attempts=2):
     return empty
 
 
+def fetch_ofd_html_page(parsed, timeout=6):
+    """ofd.soliq.uz/check sahifasidan karta maskasini olish (API bermasa)."""
+    if not isinstance(parsed, dict) or not parsed.get("ok"):
+        return {}
+    term = str(parsed.get("terminalId") or "").strip()
+    rno = str(parsed.get("receiptNo") or "").strip()
+    if not term or not rno:
+        return {}
+    q = {"t": term, "r": rno}
+    stamp = str(parsed.get("stamp") or "").strip()
+    sign = str(parsed.get("fiscalSign") or "").strip()
+    if stamp:
+        q["c"] = stamp
+    if sign:
+        q["s"] = sign[:40]
+    url = "https://ofd.soliq.uz/check?" + urllib.parse.urlencode(q)
+    req = urllib.request.Request(
+        url,
+        method="GET",
+        headers={
+            "Accept": "text/html,application/xhtml+xml,application/json",
+            "User-Agent": UA,
+            "Referer": "https://ofd.soliq.uz/",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout, context=_ssl_ctx()) as resp:
+            raw = resp.read()[:500000].decode("utf-8", "replace")
+        return parse_ofd_html(raw)
+    except Exception:
+        return {}
+
+
 def fetch_ofd_details(qr_url, timeout=8, parsed=None, attempts=2):
     url = str(qr_url or "").strip()
     if parsed is None and url:
@@ -1008,6 +1141,15 @@ def fetch_ofd_details(qr_url, timeout=8, parsed=None, attempts=2):
         api["ofdPending"] = False
         api["ofdNote"] = "Havola yo'q"
         return api
+    # API karta bermasa — HTML check sahifasidan qidiramiz (qog'ozdagi kabi)
+    if api.get("ofdOk") and not api.get("cardLast4"):
+        html_ofd = fetch_ofd_html_page(parsed, timeout=min(6, max(3, int(timeout or 6))))
+        if html_ofd.get("cardLast4"):
+            api["cardNumber"] = html_ofd.get("cardNumber") or ("•••• " + str(html_ofd.get("cardLast4")))
+            api["cardLast4"] = html_ofd.get("cardLast4")
+            api["cardSource"] = "ofd"
+            if html_ofd.get("cardType") and not api.get("cardType"):
+                api["cardType"] = html_ofd.get("cardType")
     api["ofdNote"] = public_ofd_note(
         bool(api.get("ofdOk")), bool(api.get("ofdPending")),
         api.get("ofdNote") or "", api.get("amount"),
