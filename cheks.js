@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 /* Zapravka cheklari — sandbox. Yoqilg'i/GPS hisobiga yozilmaydi. */
 if (/\/chek\/?$/.test(location.pathname || '')) {
   document.documentElement.classList.add('page-chek');
@@ -634,6 +634,14 @@ const VMCheks = {
     return '';
   },
 
+  /* Karta raqami yo'qmi (bank tomonidan to'langan lekin raqam kiritilmagan) */
+  needsCard(r) {
+    if (!r || !r.ofdOk) return false;        // OFD hali kelmagan — kutamiz
+    const isCard = r.cardTotal > 0 || r.payMethod === 'Bank kartasi' || r.cardType;
+    if (!isCard) return false;               // naqd to'lov — karta shart emas
+    return !r.cardLast4 && !r.cardNumber;    // karta bor lekin raqam yo'q
+  },
+
   preferRow(old, neu) {
     if (!old) return neu;
     if (!neu) return old;
@@ -994,9 +1002,13 @@ const VMCheks = {
     const active = this.selectedId && String(this.selectedId) === String(r.id);
     const mer = r.merchant || r.kkmName || '';
     const amt = this.money(r.amount);
-    const cardStr = this.cardBadge(r);
-    const cardTag = cardStr ? (' · ' + (r.cardType ? r.cardType + ' ' : '') + cardStr) : '';
-    return `<li class="chek-mini-wrap${neu ? ' is-new' : ''}${active ? ' is-active' : ''}${kind === 'ok' ? ' is-ok' : ' is-wait'}">
+        const cardStr = this.cardBadge(r);
+        const cardTag = cardStr ? (' · ' + (r.cardType ? r.cardType + ' ' : '') + cardStr) : '';
+        const noCard = this.needsCard(r);
+        const cardWarn = noCard
+          ? `<i class="chek-pill chek-pill-nocard" title="Karta raqami kiritilmagan — skanerlangan chek o'zinikimi?">⚠ Karta raqami yo'q</i>`
+          : '';
+        return `<li class="chek-mini-wrap${neu ? ' is-new' : ''}${active ? ' is-active' : ''}${kind === 'ok' ? ' is-ok' : ' is-wait'}${noCard ? ' no-card' : ''}">
       <button type="button" class="chek-mini" data-id="${id}">
         <div class="chek-mini-h">
           <b>${this.esc(amt || 'OFD dan olinmoqda')}</b>
@@ -1005,6 +1017,7 @@ const VMCheks = {
         ${mer ? `<em>${this.esc(mer)}</em>` : ''}
         <span>Chek № ${this.esc(r.receiptNo || '—')}${r.terminalId ? ' · ' + this.esc(r.terminalId) : ''}${this.esc(cardTag)}</span>
         <i class="chek-pill ${kind}">${this.esc(this.ofdLabel(r))}</i>
+        ${cardWarn}
       </button>
       <div class="chek-mini-acts">
         <button type="button" class="chek-act chek-act-pdf" data-id="${id}">PDF</button>
@@ -1249,7 +1262,7 @@ const VMCheks = {
         <option value="VISA"${cTypeVal === 'VISA' ? ' selected' : ''}>VISA</option>
         <option value="Mastercard"${cTypeVal === 'MASTERCARD' ? ' selected' : ''}>Mastercard</option>
       </select>`;
-    const manual = forPreview ? '' : (r.ofdOk ? `<details class="chek-p-manual">
+    const manual = forPreview ? '' : (r.ofdOk ? `<details class="chek-p-manual"${this.needsCard(r) ? ' open' : ''}>
       <summary>Karta raqamini kiritish / tahrirlash</summary>
       <p>OFD chekida karta oxirgi 4 raqami bo‘lmasa, qog‘oz chekdagi karta raqamini shu yerga saqlang.</p>
       ${cardEditFields}
@@ -1265,6 +1278,19 @@ const VMCheks = {
       ${cardEditFields}
       <button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save">Saqlash</button>
     </details>`);
+    // Karta nazorat: OFD kelgan, karta bilan to'langan lekin raqam yo'q → ogohlantirish
+    const noCard = this.needsCard(r);
+    const cardRowClass = noCard ? ' chek-row-nocard' : '';
+    const cardValStr = cardStr
+      ? ((r.cardType ? r.cardType + ' \u00b7 ' : '') + cardStr
+         + (r.cardSource === 'ofd' ? ' (OFD)' : (r.cardSource === 'manual' ? ' (Q\u02BB\u006Flda)' : '')))
+      : (r.cardType ? (r.cardType + ' \u00b7 kiritilmagan \u26A0') : '\u2014');
+    const cardAlertHtml = noCard
+      ? `<div class="chek-card-alert">\u26A0 <b>Karta raqami kiritilmagan.</b> ` +
+        `Qog\u02BBoz chekdagi oxirgi 4 raqamni yozing \u2014 xodim o\u02BBz kartasidan to\u02BBlagan ` +
+        `yoki boshqa shaxs kartasidanmi? Pastdagi <b>Karta raqamini kiritish</b> bandini oching.</div>`
+      : '';
+
     const ofdLink = this.ofdLinkOf(r);
     const qrId = String(r.id || r.fiscalSign || r.receiptNo || '').slice(0, 40);
     const qr = ofdLink
@@ -1303,7 +1329,8 @@ const VMCheks = {
       ${r.kkmName ? `<div class="chek-p-row"><span>KKM</span><b>${this.esc(r.kkmName)}</b></div>` : ''}
       <div class="chek-p-row"><span>Chek №</span><b>${this.esc(r.receiptNo || '—')}</b></div>
       <div class="chek-p-row"><span>FB</span><b>${this.esc(r.fiscalSign || '—')}</b></div>
-      <div class="chek-p-row"><span>Karta</span><b>${this.esc(cardStr ? ((r.cardType ? r.cardType + ' · ' : '') + cardStr + (r.cardSource === 'ofd' ? ' (OFD)' : (r.cardSource === 'manual' ? ' (Qo‘lda)' : ''))) : (r.cardType ? (r.cardType + ' · kiritilmagan') : '—'))}</b></div>
+      <div class="chek-p-row${cardRowClass}"><span>Karta</span><b>${this.esc(cardValStr)}</b></div>
+      ${cardAlertHtml}
       ${(r.ofdLat != null && r.ofdLng != null) ? `<div class="chek-p-row"><span>Zapravka GPS</span><b><a href="https://maps.google.com/?q=${encodeURIComponent(r.ofdLat + ',' + r.ofdLng)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1;text-decoration:underline">${this.esc(Number(r.ofdLat).toFixed(5) + ', ' + Number(r.ofdLng).toFixed(5))}</a></b></div>` : ''}
       <div class="chek-pill ${kind}" style="margin:12px auto 0;">${this.esc(this.ofdLabel(r))}</div>
       ${qr}
@@ -2735,18 +2762,25 @@ const VMCheks = {
       modal.classList.add('open');
       modal.setAttribute('aria-hidden', 'false');
     }
-    if (opts && opts.openEdit && box) {
-      const det = box.querySelector('.chek-p-manual');
+    // Karta yo'q bo'lsa — karta kiritish maydonini avto ochish va fokus
+    const shouldOpenCard = row && this.needsCard(row);
+    if ((opts && opts.openEdit) || shouldOpenCard) {
+      const det = box && box.querySelector('.chek-p-manual');
       if (det) {
         det.open = true;
-        setTimeout(() => {
-          try { det.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
-          const cardInp = document.getElementById('chek-manual-card');
-          if (cardInp) {
-            cardInp.focus();
-            if (cardInp.select) cardInp.select();
-          }
-        }, 60);
+        if (shouldOpenCard) {
+          setTimeout(() => {
+            try { det.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+            const cardInp = document.getElementById('chek-manual-card');
+            if (cardInp) { cardInp.focus(); if (cardInp.select) cardInp.select(); }
+          }, 80);
+        } else {
+          setTimeout(() => {
+            try { det.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
+            const cardInp = document.getElementById('chek-manual-card');
+            if (cardInp) { cardInp.focus(); if (cardInp.select) cardInp.select(); }
+          }, 60);
+        }
       }
     }
     this.watchPendingPaper();
