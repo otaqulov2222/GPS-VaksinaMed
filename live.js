@@ -12,7 +12,7 @@ const LIVE = {
   basemap: 'street',
   satLayer: null,
   timer: null,
-  pollMs: 5000,
+  pollMs: 8000,
   fetching: false,
   lastPos: {},
   lastCourse: {},

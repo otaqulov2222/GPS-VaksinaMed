@@ -739,7 +739,47 @@ async function handleFileDrop(files) {
     }
 }
 
+function vmLoadScriptOnce(src) {
+    return new Promise((resolve, reject) => {
+        const hit = document.querySelector('script[data-vm-src="' + src + '"]');
+        if (hit) {
+            if (hit.getAttribute('data-vm-ready') === '1') return resolve();
+            hit.addEventListener('load', () => resolve(), { once: true });
+            hit.addEventListener('error', () => reject(new Error('Skript yuklanmadi')), { once: true });
+            return;
+        }
+        const s = document.createElement('script');
+        s.src = src;
+        s.setAttribute('data-vm-src', src);
+        s.onload = () => { s.setAttribute('data-vm-ready', '1'); resolve(); };
+        s.onerror = () => reject(new Error('Skript yuklanmadi: ' + src));
+        document.head.appendChild(s);
+    });
+}
+
+async function ensureXlsxLib() {
+    if (typeof XLSX !== 'undefined') return true;
+    await vmLoadScriptOnce('https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.min.js');
+    if (typeof excelSheetFromAoa !== 'function') {
+        try { await vmLoadScriptOnce('excel-style.js?v=2'); } catch (_) {}
+    }
+    return typeof XLSX !== 'undefined';
+}
+
+async function ensureJsPdfLib() {
+    const has = () => (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;
+    if (has()) return true;
+    await vmLoadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+    try {
+        await vmLoadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.4/jspdf.plugin.autotable.min.js');
+    } catch (_) {}
+    return !!has();
+}
+
 async function processXLSX(file) {
+    if (!(await ensureXlsxLib())) {
+        throw new Error('Excel kutubxonasi yuklanmadi');
+    }
     return new Promise((resolve, reject) => {
         const reader = new FileReader();
         reader.onerror = () => reject(new Error('Faylni o\'qib bo\'lmadi'));
@@ -4344,14 +4384,14 @@ function excelRoutePath(stops) {
     return parts.length ? parts.join(' → ') : '—';
 }
 
-function exportDayExcel() {
+async function exportDayExcel() {
     const dateVal = STATE.currentDate;
     const dayData = dateVal && STATE.data[dateVal];
     if (!dayData || !Object.keys(dayData).length) {
         showToast('Avval GPS yoki Excel orqali kun ma\'lumotini yuklang', 'warn');
         return;
     }
-    if (typeof XLSX === 'undefined') {
+    if (!(await ensureXlsxLib()) || typeof XLSX === 'undefined') {
         showToast('Excel kutubxonasi yuklanmadi', 'error');
         return;
     }
@@ -4457,6 +4497,10 @@ async function downloadPdfReport() {
     const dayData = dateVal && STATE.data[dateVal];
     if (!dayData || !Object.keys(dayData).length) {
         showToast('Avval GPS yoki Excel orqali kun ma\'lumotini yuklang', 'warn');
+        return;
+    }
+    if (!(await ensureJsPdfLib())) {
+        showToast('PDF moduli yuklanmadi. Sahifani yangilang (Ctrl+F5).', 'error');
         return;
     }
     const JsPDF = (window.jspdf && window.jspdf.jsPDF) || window.jsPDF;

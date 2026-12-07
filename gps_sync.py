@@ -1435,22 +1435,35 @@ class WialonClient:
 
 
 _LIVE_FLEET_CACHE = {"at": 0.0, "payload": None}
-_LIVE_FLEET_TTL = 4.0  # sekund — har 5s poll Wialon login stormini oldini oladi
+_LIVE_FLEET_TTL = 8.0  # poll ~8s bilan mos — kesh hit oshadi, Wialon bosimi kamayadi
 _LIVE_SESSION_LOCK = threading.Lock()
 _LIVE_SESSION = {"client": None, "sig": None}
+_LIVE_HTTP_TIMEOUT = 12  # live uchun qisqa — UI 45s kutmasin
+# OSRM yo'l-snap har poll da 6 ta parallel HTTP + 2.4s — Live sekinlashardi.
+# Default OFF. Kerak bo'lsa: VM_LIVE_OSRM=1
+_LIVE_OSRM_ENABLED = (os.environ.get("VM_LIVE_OSRM") or "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+    "on",
+)
 
 
 def _snap_live_units_to_roads(units):
-    """Harakatdagi va yo'l chetidagi mashinalarni parallel ravishda OSRM yo'liga yopishtiradi."""
+    """Harakatdagi mashinalarni OSRM yo'liga yopishtiradi (ixtiyoriy, sekin)."""
+    if not _LIVE_OSRM_ENABLED:
+        return
     targets = []
     for u in units:
         pos = u.get("pos")
         if not pos:
             continue
-        if u.get("status") == "moving" or (u.get("ageSec") is not None and u["ageSec"] <= 180):
+        if u.get("status") == "moving":
             targets.append(u)
     if not targets:
         return
+    # Eng ko'pi 4 ta — qolganlari keyingi poll da
+    targets = targets[:4]
     try:
         import osrm_snap
         from concurrent.futures import ThreadPoolExecutor
@@ -1460,15 +1473,15 @@ def _snap_live_units_to_roads(units):
             if not pos:
                 return
             lat, lng = pos.get("lat"), pos.get("lng")
-            is_mov = u.get("status") == "moving"
-            crs = pos.get("course") if is_mov else None
-            max_d = 50.0 if is_mov else 24.0
-            slat, slng = osrm_snap.snap_point_to_road(lat, lng, course=crs, max_dist_m=max_d, timeout=1.6)
+            crs = pos.get("course")
+            slat, slng = osrm_snap.snap_point_to_road(
+                lat, lng, course=crs, max_dist_m=50.0, timeout=0.9
+            )
             pos["lat"] = slat
             pos["lng"] = slng
 
-        with ThreadPoolExecutor(max_workers=min(6, len(targets))) as pool:
-            list(pool.map(_snap_one, targets, timeout=2.4))
+        with ThreadPoolExecutor(max_workers=min(4, len(targets))) as pool:
+            list(pool.map(_snap_one, targets, timeout=1.2))
     except Exception:
         pass
 
@@ -1492,8 +1505,11 @@ def fetch_live_fleet(office, base_dir):
     token = cfg.get("token") or ""
     cred_sig = (host, user, password, token)
 
+    def _stale_ok(c2, t2):
+        return c2 and (t2 - float(_LIVE_FLEET_CACHE.get("at") or 0)) < 45.0
+
+    # Sessiyani qisqa lock ostida olish — Wialon HTTP lock ushlab turmasin
     with _LIVE_SESSION_LOCK:
-        # Lock kutayotganda boshqa so'rov allaqachon yangilagan bo'lsa keshni qaytarish
         now_m2 = _time.monotonic()
         cached2 = _LIVE_FLEET_CACHE.get("payload")
         if cached2 and (now_m2 - float(_LIVE_FLEET_CACHE.get("at") or 0)) < _LIVE_FLEET_TTL:
@@ -1501,36 +1517,50 @@ def fetch_live_fleet(office, base_dir):
 
         client = _LIVE_SESSION.get("client")
         if client is None or _LIVE_SESSION.get("sig") != cred_sig or not getattr(client, "sid", None):
-            client = WialonClient(host=host, user=user, password=password, token=token)
+            client = WialonClient(
+                host=host,
+                user=user,
+                password=password,
+                token=token,
+                timeout=_LIVE_HTTP_TIMEOUT,
+            )
             try:
                 client.login()
             except Exception:
-                if cached2 and (now_m2 - float(_LIVE_FLEET_CACHE.get("at") or 0)) < 45.0:
+                if _stale_ok(cached2, now_m2):
                     return cached2
                 raise
             _LIVE_SESSION["client"] = client
             _LIVE_SESSION["sig"] = cred_sig
 
-        try:
-            raw = client.get_units_live()
-        except Exception as exc:
-            err_s = str(exc)
-            # Sessiya eskirgan (#1, #4) bo'lsa 1 marta qayta login
-            if any(code in err_s for code in ("#1", "#4", "Invalid session")):
-                try:
-                    client = WialonClient(host=host, user=user, password=password, token=token)
+    try:
+        raw = client.get_units_live()
+    except Exception as exc:
+        err_s = str(exc)
+        now_m3 = _time.monotonic()
+        cached3 = _LIVE_FLEET_CACHE.get("payload")
+        if any(code in err_s for code in ("#1", "#4", "Invalid session")):
+            try:
+                with _LIVE_SESSION_LOCK:
+                    client = WialonClient(
+                        host=host,
+                        user=user,
+                        password=password,
+                        token=token,
+                        timeout=_LIVE_HTTP_TIMEOUT,
+                    )
                     client.login()
                     _LIVE_SESSION["client"] = client
                     _LIVE_SESSION["sig"] = cred_sig
-                    raw = client.get_units_live()
-                except Exception:
-                    if cached2 and (now_m2 - float(_LIVE_FLEET_CACHE.get("at") or 0)) < 45.0:
-                        return cached2
-                    raise
-            else:
-                if cached2 and (now_m2 - float(_LIVE_FLEET_CACHE.get("at") or 0)) < 45.0:
-                    return cached2
+                raw = client.get_units_live()
+            except Exception:
+                if _stale_ok(cached3, now_m3):
+                    return cached3
                 raise
+        else:
+            if _stale_ok(cached3, now_m3):
+                return cached3
+            raise
 
     drivers = overlay_fuel_driver_names(office, load_fleet_drivers(base_dir))
     by_plate = {compact_car(d.get("car")): d for d in drivers if isinstance(d, dict)}

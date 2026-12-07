@@ -11,7 +11,7 @@
 <title>GPS</title>
 <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate"/>
 <meta http-equiv="Pragma" content="no-cache"/>
-<script>window.__VM_BUILD = 'm106';</script>
+<script>window.__VM_BUILD = 'm153';</script>
 
 <link rel="preconnect" href="https://fonts.googleapis.com">
 
@@ -4069,35 +4069,60 @@ input, select, textarea { max-width: 100%; }
 
 
 
-<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.min.js"></script>
-<script src="excel-style.js?v=2"></script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-
 <script>if (typeof L === 'undefined') { document.write('<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"><\/script>'); }</script>
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
-
-<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.4/jspdf.plugin.autotable.min.js"></script>
-
-<script src="wialon-api.js?v=33"></script>
 
 <script src="uz-latin.js?v=5"></script>
 <script src="fleet-data.js?v=21"></script>
-
-<script src="/api/live-nav.js?v=m106"></script>
+<script src="/api/live-nav.js?v=m153"></script>
 <script src="auth.js?v=47"></script>
-
 <script src="map-tiles.js?v=8"></script>
 <script src="map-route.js?v=8"></script>
 <script src="map-telemetry.js?v=5"></script>
 <script src="map-geozones.js?v=7"></script>
+<script src="app-m96.js?v=m159"></script>
+<script src="office.js?v=m145"></script>
+<script src="cheks.js?v=35"></script>
 
-<script src="app-m96.js?v=m157"></script>
-
-<script src="office.js?v=m144"></script>
-<script src="/vendor/jsQR.min.js?v=m151"></script>
-<script src="/vendor/html5-qrcode.min.js?v=m151"></script>
-<script src="cheks.js?v=34"></script>
+<!-- Og'ir kutubxonalar: DOMContentLoaded dan KEYIN (defer emas — defer bootni sekinlatardi) -->
+<script>
+(function () {
+  function add(src, opts) {
+    if (document.querySelector('script[data-vm-src="' + src + '"]')) return null;
+    var s = document.createElement('script');
+    s.src = src;
+    s.setAttribute('data-vm-src', src);
+    if (opts && opts.async) s.async = true;
+    s.onload = function () { s.setAttribute('data-vm-ready', '1'); };
+    document.head.appendChild(s);
+    return s;
+  }
+  function loadHeavy() {
+    // Tartib: XLSX → excel-style; jsPDF → autotable
+    var x = add('https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.min.js');
+    if (x) x.addEventListener('load', function () { add('excel-style.js?v=2'); });
+    else add('excel-style.js?v=2');
+    var p = add('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+    if (p) {
+      p.addEventListener('load', function () {
+        add('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.4/jspdf.plugin.autotable.min.js');
+      });
+    } else {
+      add('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.4/jspdf.plugin.autotable.min.js');
+    }
+    add('wialon-api.js?v=33', { async: true });
+    // QR oldindan (cheks lazy ham bor) — birinchi skan sekin bo'lmasin
+    add('/vendor/jsQR.min.js?v=m151', { async: true });
+    add('/vendor/html5-qrcode.min.js?v=m151', { async: true });
+  }
+  function schedule() {
+    if (window.requestIdleCallback) requestIdleCallback(loadHeavy, { timeout: 2200 });
+    else setTimeout(loadHeavy, 900);
+  }
+  if (document.readyState === 'complete') schedule();
+  else window.addEventListener('load', schedule);
+})();
+</script>
 
 <script>
 /* Debug banner tozalash — pin timerlari olib tashlandi (tezlik) */

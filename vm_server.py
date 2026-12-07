@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m152"
+VM_BUILD = "m153"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -507,43 +507,57 @@ class FilePersist:
     def __init__(self, root):
         self.root = os.path.join(root, "data", "kv")
         os.makedirs(self.root, exist_ok=True)
-        self.lock = threading.Lock()
+        # Global lock o'rniga per-key — GPS yozayotganda UI o'qishni bloklamaslik
+        self._meta_lock = threading.Lock()
+        self._key_locks = {}
+        self.lock = self._meta_lock  # eski kod/kompat
 
     def _path(self, key):
         if not re.match(r"^[A-Za-z0-9:._-]+$", key or ""):
             raise ValueError("Noto'g'ri kalit")
         return os.path.join(self.root, key.replace(":", "__") + ".json")
 
+    def _key_lock(self, key):
+        with self._meta_lock:
+            lk = self._key_locks.get(key)
+            if lk is None:
+                lk = threading.Lock()
+                self._key_locks[key] = lk
+            return lk
+
     def get(self, key, default=None):
+        # Atomic os.replace — o'qish yozuvni kutmasin (parallel API tezlashadi)
         path = self._path(key)
-        with self.lock:
-            if not os.path.isfile(path):
-                return default
-            try:
-                with open(path, "r", encoding="utf-8") as f:
-                    return json.load(f)
-            except (OSError, json.JSONDecodeError):
-                return default
+        if not os.path.isfile(path):
+            return default
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except (OSError, json.JSONDecodeError):
+            return default
 
     def put(self, key, value):
         path = self._path(key)
         tmp = path + ".tmp"
         # indent= Python C-encoderni o'chiradi (katta bloblar 5-10x sekin) — ixcham yozamiz
         raw = json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-        with self.lock:
+        with self._key_lock(key):
             with open(tmp, "w", encoding="utf-8") as f:
                 f.write(raw)
             os.replace(tmp, path)
 
     def keys(self, prefix=""):
         out = []
-        with self.lock:
-            for name in os.listdir(self.root):
-                if not name.endswith(".json"):
-                    continue
-                key = name[:-5].replace("__", ":")
-                if key.startswith(prefix):
-                    out.append(key)
+        try:
+            names = os.listdir(self.root)
+        except OSError:
+            return out
+        for name in names:
+            if not name.endswith(".json"):
+                continue
+            key = name[:-5].replace("__", ":")
+            if key.startswith(prefix):
+                out.append(key)
         return out
 
 
@@ -1574,6 +1588,12 @@ class OfficeStore:
         self._cheks_pub_cache = None
         self._cheks_pub_lock = threading.Lock()
         self._fuel_sync_at = {}
+        self._pharm_cache = None
+        self._pharm_cache_at = 0.0
+        self._report_dates_cache = None
+        self._report_dates_at = 0.0
+        self._fuel_meta_cache = None
+        self._fuel_meta_at = 0.0
         self._ensure_pharmacies()
         self._ensure_settings()
 
@@ -1583,6 +1603,15 @@ class OfficeStore:
 
     def _save(self, key, obj):
         self.persist.put(key, obj)
+        if key == "fuel:meta":
+            self._fuel_meta_cache = None
+            self._fuel_meta_at = 0.0
+        elif key == "office:pharmacies":
+            self._pharm_cache = None
+            self._pharm_cache_at = 0.0
+        elif isinstance(key, str) and key.startswith("office:report:"):
+            self._report_dates_cache = None
+            self._report_dates_at = 0.0
 
     def _read_seed(self):
         if not os.path.isfile(self.seed_path):
@@ -1610,6 +1639,10 @@ class OfficeStore:
         )
 
     def pharmacies(self):
+        now = time.time()
+        cached = self._pharm_cache
+        if cached is not None and (now - float(self._pharm_cache_at or 0)) < 30.0:
+            return [dict(p) for p in cached]
         with self.lock:
             data = self._load("office:pharmacies", {})
             items = data.get("pharmacies") if isinstance(data, dict) else []
@@ -1631,7 +1664,9 @@ class OfficeStore:
         if _sig(cleaned) != _sig(out):
             with self.lock:
                 self._save("office:pharmacies", {"pharmacies": out})
-        return out
+        self._pharm_cache = out
+        self._pharm_cache_at = time.time()
+        return [dict(p) for p in out]
 
     def save_pharmacies(self, items):
         cleaned = [c for c in (clean_pharmacy(p) for p in items or []) if c]
@@ -1646,6 +1681,8 @@ class OfficeStore:
             out.append(row)
         with self.lock:
             self._save("office:pharmacies", {"pharmacies": out})
+        self._pharm_cache = out
+        self._pharm_cache_at = time.time()
         return out
 
     def gps_zones_catalog(self):
@@ -1873,14 +1910,20 @@ class OfficeStore:
         return {"learned": learned, "days": days}
 
     def report_dates(self):
+        now = time.time()
+        cached = self._report_dates_cache
+        if cached is not None and (now - float(self._report_dates_at or 0)) < 20.0:
+            return list(cached)
         dates = []
-        with self.lock:
-            for key in self.persist.keys("office:report:"):
-                date = key.split(":")[-1]
-                if valid_date(date):
-                    dates.append(date)
+        # keys() disk scan — office.lock ushlab turmasin (GPS sync bilan to'qnashmasin)
+        for key in self.persist.keys("office:report:"):
+            date = key.split(":")[-1]
+            if valid_date(date):
+                dates.append(date)
         dates.sort(reverse=True)
-        return dates
+        self._report_dates_cache = dates
+        self._report_dates_at = time.time()
+        return list(dates)
 
     def get_report(self, date):
         if not valid_date(date):
@@ -2133,6 +2176,8 @@ class OfficeStore:
                 "cars": out_cars,
             }
             self._save("office:report:" + date, payload)
+        self._report_dates_cache = None
+        self._report_dates_at = 0.0
         if DEPARTURES:
             DEPARTURES.invalidate(date)
         return payload, None
@@ -2447,6 +2492,10 @@ class OfficeStore:
         return self.public_telegram()
 
     def fuel_meta(self):
+        now = time.time()
+        cached = self._fuel_meta_cache
+        if cached is not None and (now - float(self._fuel_meta_at or 0)) < 15.0:
+            return cached
         data = self._load("fuel:meta", {})
         if not isinstance(data, dict):
             data = {}
@@ -2496,6 +2545,8 @@ class OfficeStore:
                         print("[fuel-meta-repair-sync]", e)
                 finally:
                     self._fuel_meta_name_repairing = False
+        self._fuel_meta_cache = data
+        self._fuel_meta_at = time.time()
         return data
 
     def cheks_store(self):
@@ -4895,10 +4946,25 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
                     _record_http_activity(self, ctx, obj)
         except Exception:
             pass
-        raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        # Katta JSON (report/bootstrap/live) — gzip bilan 3–8x tezroq tarmoq
+        enc = (self.headers.get("Accept-Encoding") or "").lower()
+        use_gzip = "gzip" in enc and len(raw) >= 1200
+        body = raw
+        if use_gzip:
+            try:
+                import gzip as _gzip
+
+                body = _gzip.compress(raw, compresslevel=4)
+            except Exception:
+                use_gzip = False
+                body = raw
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Content-Length", str(len(raw)))
+        if use_gzip:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.send_header("Content-Length", str(len(body)))
         if set_cookie:
             self.send_header(
                 "Set-Cookie",
@@ -4913,7 +4979,7 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             self.send_header("ETag", etag)
             self._cache_override = "private, no-cache"
         self.end_headers()
-        self.wfile.write(raw)
+        self.wfile.write(body)
 
     def send_vm_boot_js(self):
         """Xarita raqamlarini 1,2,3… qilish — API orqali (HTML/JS keshidan mustaqil)."""
@@ -6074,6 +6140,7 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
                 office_geo = get_office_geofence()
             except Exception:
                 office_geo = None
+            fuel_meta = OFFICE.fuel_meta() or {}
             self.send_json(
                 {
                     "ok": True,
@@ -6083,7 +6150,7 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
                     "telegram": OFFICE.public_telegram(),
                     "gps": OFFICE.gps_status_public(),
                     "persist": STORE.persist_info(),
-                    "vehicles": (OFFICE.fuel_meta() or {}).get("vehicles") or {},
+                    "vehicles": fuel_meta.get("vehicles") or {},
                     "fuelNorms": (OFFICE.dashboard_settings() or {}).get("fuelNorms") or {},
                     "officeGeofence": office_geo,
                 }
