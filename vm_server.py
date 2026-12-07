@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m156"
+VM_BUILD = "m157"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -1601,7 +1601,37 @@ class OfficeStore:
         v = self.persist.get(key)
         return default if v is None else v
 
+    def _snapshot_fuel_meta(self, old_meta):
+        """fuel:meta yozilishidan oldin avtomatik zaxira (oxirgi 12 nusxa)."""
+        if not isinstance(old_meta, dict) or not old_meta:
+            return
+        try:
+            hist = self.persist.get("fuel:meta:snapshots")
+            if not isinstance(hist, dict):
+                hist = {"items": []}
+            items = hist.get("items") if isinstance(hist.get("items"), list) else []
+            # Faqat muhim qismlar — hajm oshmasin
+            snap = {
+                "at": iso_now(),
+                "vehicles": old_meta.get("vehicles") if isinstance(old_meta.get("vehicles"), dict) else {},
+                "docs": old_meta.get("docs") if isinstance(old_meta.get("docs"), dict) else {},
+                "stations": old_meta.get("stations") if isinstance(old_meta.get("stations"), list) else [],
+                "firm": old_meta.get("firm") if isinstance(old_meta.get("firm"), dict) else {},
+            }
+            items.insert(0, snap)
+            hist["items"] = items[:12]
+            self.persist.put("fuel:meta:snapshots", hist)
+        except Exception as e:
+            print("[WARN] fuel:meta snapshot:", e)
+
     def _save(self, key, obj):
+        if key == "fuel:meta":
+            try:
+                old = self.persist.get(key)
+                if isinstance(old, dict) and old:
+                    self._snapshot_fuel_meta(old)
+            except Exception:
+                pass
         self.persist.put(key, obj)
         if key == "fuel:meta":
             self._fuel_meta_cache = None
@@ -2702,9 +2732,22 @@ class OfficeStore:
         if ofd.get("cardType"):
             row["cardType"] = ofd.get("cardType")
         if ofd.get("cardLast4"):
+            # OFD kartasi eng ishonchli — ustiga yoziladi
             row["cardNumber"] = ofd.get("cardNumber") or ("•••• " + str(ofd.get("cardLast4")))
             row["cardLast4"] = ofd.get("cardLast4")
             row["cardSource"] = ofd.get("cardSource") or "ofd"
+        # OFD karta bermasa — mavjud cardLast4/cardNumber NI O'CHIRMAYMIZ (bo'sh javob wipe qilmasin)
+        if not row.get("cardLast4"):
+            try:
+                _raw, mask, last4 = self._fleet_card_for_plate(row.get("plate"))
+                if last4:
+                    row["fleetCard"] = mask or _raw
+                    row["fleetCardLast4"] = last4
+                    row["cardExpected"] = mask or ("•••• " + last4)
+                    row["cardExpectedLast4"] = last4
+                    row["cardExpectedSource"] = "fleet"
+            except Exception:
+                pass
         if ofd.get("ofdLat") is not None and ofd.get("ofdLng") is not None:
             row["ofdLat"] = ofd.get("ofdLat")
             row["ofdLng"] = ofd.get("ofdLng")
@@ -3490,13 +3533,17 @@ class OfficeStore:
                 old_key2 = by_compact.get(_compact(p))
                 prev_rec = vehicles.get(old_key2) if old_key2 else None
                 new_card = str(rec.get("card") or "").strip()[:40]
-                # Yangi card bo'sh kelsa — eski card ni saqlab qolamiz (ma'lumot yo'qolmasin)
-                if not new_card and prev_rec and isinstance(prev_rec, dict):
-                    new_card = str(prev_rec.get("card") or "").strip()[:40]
+                new_brand = str(rec.get("brand") or "").strip()[:40]
+                # Yangi card/brand bo'sh kelsa — eski qiymatni saqlab qolamiz
+                if prev_rec and isinstance(prev_rec, dict):
+                    if not new_card:
+                        new_card = str(prev_rec.get("card") or "").strip()[:40]
+                    if not new_brand:
+                        new_brand = str(prev_rec.get("brand") or "").strip()[:40]
                 entry = {
                     "name": name,
                     "short": short,
-                    "brand": str(rec.get("brand") or "")[:40],
+                    "brand": new_brand,
                     "card": new_card,
                     "fuelType": ft,
                     "gasNorm": as_num(rec.get("gasNorm"), 12),
@@ -3518,7 +3565,8 @@ class OfficeStore:
                 if old_key and isinstance(vehicles.get(old_key), dict):
                     prev_hist = vehicles[old_key].get("nameHistory") or []
                 hist_in = rec.get("nameHistory")
-                if not isinstance(hist_in, list):
+                # Bo'sh ro'yxat kelib tarixni o'chirmasin
+                if not isinstance(hist_in, list) or not hist_in:
                     hist_in = prev_hist if isinstance(prev_hist, list) else []
                 cleaned_hist = []
                 for hi, h in enumerate(hist_in):

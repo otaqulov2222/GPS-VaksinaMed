@@ -1122,6 +1122,11 @@ async function loadAll() {
   ]);
   STATE.meta = normalizeMeta(meta.meta);
   normalizeDocsMap();
+  try {
+    STATE._serverMetaSnapshot = JSON.parse(JSON.stringify(STATE.meta));
+  } catch (_e) {
+    STATE._serverMetaSnapshot = normalizeMeta(STATE.meta);
+  }
   await applyDocsSeedToMeta();
   if (typeof applyFleetNameOverrides === 'function') {
     applyFleetNameOverrides(STATE.meta.vehicles || {});
@@ -1444,6 +1449,50 @@ function carsToSave(opts) {
   return normalizeCarMap(out);
 }
 
+/** Bo'sh maydon to'ldirilgan qiymatni o'chirmasin (karta/hujjat himoya). */
+function mergeMetaPreferFilled(base, overlay) {
+  const b = normalizeMeta(base);
+  const o = normalizeMeta(overlay);
+  const out = normalizeMeta(Object.assign({}, b, o));
+  out.vehicles = Object.assign({}, b.vehicles || {});
+  Object.keys(o.vehicles || {}).forEach((plate) => {
+    const ov = o.vehicles[plate] || {};
+    const bv = out.vehicles[plate] || {};
+    out.vehicles[plate] = Object.assign({}, bv, ov, {
+      card: String(ov.card || '').trim() || String(bv.card || '').trim(),
+      brand: String(ov.brand || '').trim() || String(bv.brand || '').trim(),
+      name: String(ov.name || '').trim() || String(bv.name || '').trim() || plate
+    });
+  });
+  Object.keys(b.vehicles || {}).forEach((plate) => {
+    if (!out.vehicles[plate]) out.vehicles[plate] = b.vehicles[plate];
+  });
+  out.docs = Object.assign({}, b.docs || {});
+  Object.keys(o.docs || {}).forEach((plate) => {
+    const ov = o.docs[plate] || {};
+    const bv = out.docs[plate] || {};
+    const merged = Object.assign({}, bv);
+    DOC_KEYS.forEach((dk) => {
+      const ob = (ov[dk.k] && typeof ov[dk.k] === 'object') ? ov[dk.k] : {};
+      const bb = (bv[dk.k] && typeof bv[dk.k] === 'object') ? bv[dk.k] : {};
+      merged[dk.k] = {
+        due: String(ob.due || '').trim() || String(bb.due || '').trim(),
+        months: n(ob.months) > 0 ? n(ob.months) : (n(bb.months) || 12)
+      };
+    });
+    out.docs[plate] = merged;
+  });
+  Object.keys(b.docs || {}).forEach((plate) => {
+    if (!out.docs[plate]) out.docs[plate] = b.docs[plate];
+  });
+  return out;
+}
+
+function preserveMetaFromServerSnapshot() {
+  if (!STATE._serverMetaSnapshot) return;
+  STATE.meta = mergeMetaPreferFilled(STATE._serverMetaSnapshot, STATE.meta);
+}
+
 async function saveMeta() {
   readCarsTableToMeta();
   fleet().forEach(f => ensureVehicleMeta(f.car));
@@ -1464,12 +1513,19 @@ async function saveMeta() {
       rec.short = wantShort;
     }
   });
+  // Brauzerdagi bo'sh katak serverdagi to'liq kartani o'chirmasin
+  preserveMetaFromServerSnapshot();
   const d = await vmApi('/api/office/fuel/meta', {
     method: 'POST',
     body: JSON.stringify(STATE.meta)
   });
   STATE.meta = normalizeMeta(d.meta || STATE.meta);
   normalizeDocsMap();
+  try {
+    STATE._serverMetaSnapshot = JSON.parse(JSON.stringify(STATE.meta));
+  } catch (_e) {
+    STATE._serverMetaSnapshot = normalizeMeta(STATE.meta);
+  }
   if (typeof applyFleetNameOverrides === 'function') {
     applyFleetNameOverrides(STATE.meta.vehicles || {});
   }
@@ -6366,8 +6422,15 @@ async function restoreBackup(file) {
   const text = await file.text();
   let data;
   try { data = JSON.parse(text); } catch (e) { toast('JSON o\'qilmadi'); return; }
+  if (!confirm(
+    'ZAXIRADAN TIKLASH\n\n' +
+    'Joriy ma\'lumotlar o\'zgarishi mumkin.\n' +
+    'Himoya: zaxiradagi BO\'SH karta/hujjat — joriy to\'ldirilgan qiymatni o\'chirmaydi (merge).\n' +
+    'Davom etasizmi?'
+  )) return;
   if (data.meta) {
-    STATE.meta = normalizeMeta(data.meta);
+    // Zaxira to'ldirilgan + joriy to'ldirilgan → bo'sh hech narsani o'chirmaydi
+    STATE.meta = mergeMetaPreferFilled(STATE.meta, normalizeMeta(data.meta));
     await saveMeta();
   }
   const month = data.month || STATE.month;
@@ -6383,7 +6446,7 @@ async function restoreBackup(file) {
   }
   setMonthLabel();
   renderAll();
-  toast('Zaxiradan tiklandi');
+  toast('Zaxiradan tiklandi (merge himoya bilan)');
 }
 
 async function reloadOriginal() {
