@@ -639,8 +639,8 @@ const VMCheks = {
     if (!r || !r.ofdOk) return false;
     const isCard = r.cardTotal > 0 || r.payMethod === 'Bank kartasi' || r.cardType;
     if (!isCard) return false;
+    if (r.cardMatch === 'mismatch') return true;            // firibgarlik — doim ogohlantirish
     if (r.cardLast4 || r.cardNumber) return false;          // OFD / tasdiqlangan
-    if (r.cardMatch === 'mismatch') return true;
     return true; // OFD bermadi — park kartasini ko'rsatamiz / tasdiqlash kerak
   },
 

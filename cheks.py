@@ -309,8 +309,12 @@ _CARD_MASK_RE = re.compile(
 )
 
 
-def dig_card_from_obj(obj, depth=0):
-    """OFD JSON ichidan karta maskasini chuqur qidiradi (KKM maydon nomlari turlicha)."""
+def dig_card_from_obj(obj, depth=0, keyed=False):
+    """OFD JSON ichidan karta maskasini chuqur qidiradi (KKM maydon nomlari turlicha).
+
+    keyed=True — kalit nomi kartaga o'xshasa: 4 raqam / to'liq PAN ham qabul.
+    keyed=False — faqat aniq maska (8600••••1234 / ****1234), tasodifiy 4 raqam emas.
+    """
     if depth > 6 or obj is None:
         return "", ""
     if isinstance(obj, (str, int, float)):
@@ -320,25 +324,24 @@ def dig_card_from_obj(obj, depth=0):
         m = _CARD_MASK_RE.search(s)
         if m:
             return normalize_card_number(s)
-        digits = re.sub(r"\D", "", s)
-        if re.fullmatch(r"\d{4}", s) or (digits and re.fullmatch(r"\d{13,19}", digits)):
-            return normalize_card_number(s)
+        if keyed:
+            digits = re.sub(r"\D", "", s)
+            if re.fullmatch(r"\d{4}", s) or (digits and re.fullmatch(r"\d{13,19}", digits)):
+                return normalize_card_number(s)
         return "", ""
     if isinstance(obj, dict):
-        # Avvalo aniq kalitlar
         for k, v in obj.items():
-            if not _CARD_KEY_RE.search(str(k or "")):
-                continue
-            mask, last4 = normalize_card_number(v)
-            if last4:
-                return mask, last4
+            if _CARD_KEY_RE.search(str(k or "")):
+                mask, last4 = dig_card_from_obj(v, depth + 1, keyed=True)
+                if last4:
+                    return mask, last4
         for v in obj.values():
-            mask, last4 = dig_card_from_obj(v, depth + 1)
+            mask, last4 = dig_card_from_obj(v, depth + 1, keyed=False)
             if last4:
                 return mask, last4
     elif isinstance(obj, (list, tuple)):
         for it in obj[:60]:
-            mask, last4 = dig_card_from_obj(it, depth + 1)
+            mask, last4 = dig_card_from_obj(it, depth + 1, keyed=keyed)
             if last4:
                 return mask, last4
     return "", ""

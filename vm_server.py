@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m154"
+VM_BUILD = "m155"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -3181,7 +3181,8 @@ class OfficeStore:
                 if not (r.get("qr") or (r.get("terminalId") and r.get("receiptNo") and r.get("fiscalSign"))):
                     continue
                 missing_gps = r.get("ofdLat") is None or r.get("ofdLng") is None
-                missing_card = (not r.get("cardLast4")) and (r.get("cardSource") != "manual")
+                # OFD dan kelmaguncha qayta so'raymiz (fleet/manual — vaqtincha)
+                missing_card = (str(r.get("cardSource") or "") != "ofd") or (not r.get("cardLast4"))
                 if missing_gps or missing_card or (not r.get("ofdOk")):
                     candidates.append(dict(r))
 
@@ -3316,7 +3317,8 @@ class OfficeStore:
                 if not (r.get("qr") or (r.get("terminalId") and r.get("receiptNo") and r.get("fiscalSign"))):
                     continue
                 missing_gps = r.get("ofdLat") is None or r.get("ofdLng") is None
-                missing_card = (not r.get("cardLast4")) and (r.get("cardSource") != "manual")
+                # OFD dan kelmaguncha qayta so'raymiz (fleet/manual — vaqtincha)
+                missing_card = (str(r.get("cardSource") or "") != "ofd") or (not r.get("cardLast4"))
                 if missing_gps or missing_card or (not r.get("ofdOk")):
                     candidates.append(dict(r))
 
