@@ -1,4 +1,4 @@
-'use strict';
+﻿'use strict';
 
 const UZ_M = ['Yanvar', 'Fevral', 'Mart', 'Aprel', 'May', 'Iyun', 'Iyul', 'Avgust', 'Sentabr', 'Oktabr', 'Noyabr', 'Dekabr'];
 const UZ_M_LOW = ['yanvar', 'fevral', 'mart', 'aprel', 'may', 'iyun', 'iyul', 'avgust', 'sentabr', 'oktabr', 'noyabr', 'dekabr'];
@@ -3500,6 +3500,7 @@ function renderCars() {
     <div class="card"><div class="card-h"><h3>Mashina va narx — qo'lda tahrirlash</h3></div>
       <div class="card-b">
         <div class="hint">Chapdagi <b>▶</b> strelkani bosing — haydovchi buyruqlari (sana, №, asos) ochiladi. Ismni o‘zgartirish: <b>Almashtirish</b>. Marka, norma, narx avtomatik saqlanadi.</div>
+        ${list.some(f => !f.card) ? `<div class="hint" style="background:#fff4d6;border-color:#e09000;color:#7a4700;margin-bottom:8px;">&#9888; <b>${list.filter(f => !f.card).length} ta mashinada karta raqami kiritilmagan.</b> Quyidagi jadvalda sariq katakchalarga karta raqamini yozib <b>O'zgarishlarni saqlash</b> tugmasini bosing.</div>` : ``}
         <div class="row-btns add-row" style="margin:0 0 12px;">
           <input id="nv-car" class="j-search" placeholder="01 000 AAA">
           <input id="nv-name" class="j-search" placeholder="Haydovchi F.I.O.">
@@ -3527,7 +3528,7 @@ function renderCars() {
                 <input data-v="name" value="${esc(f.name)}" readonly title="O‘zgartirish uchun «Almashtirish»">
                 <button type="button" class="btn btn-ink btn-sm drv-rename-btn">Almashtirish</button>
               </div></td>
-              <td><input data-v="card" value="${esc(f.card)}"></td>
+              <td class="${f.card ? '' : 'cell-nocard'}"><input data-v="card" value="${esc(f.card)}" placeholder="Karta oxirgi 4 raqami" title="${f.card ? ('Karta: ' + f.card) : 'Karta raqami kiritilmagan — shu yerga yozing'}"></td>
               <td><select data-v="fuelType">
                 <option value="mixed"${f.fuelType==='mixed'?' selected':''}>Gaz+benzin</option>
                 <option value="dizel_gaz"${f.fuelType==='dizel_gaz'?' selected':''}>Dizel+gaz</option>

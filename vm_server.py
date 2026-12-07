@@ -3407,11 +3407,18 @@ class OfficeStore:
                     short = short_in or short_from_person_name(name)
                 else:
                     short = short_from_person_name(name)
+                # Oldingi kalit bo'yicha eski yozuvni olish (card va boshqa maydonlar saqlanib qolsin)
+                old_key2 = by_compact.get(_compact(p))
+                prev_rec = vehicles.get(old_key2) if old_key2 else None
+                new_card = str(rec.get("card") or "").strip()[:40]
+                # Yangi card bo'sh kelsa — eski card ni saqlab qolamiz (ma'lumot yo'qolmasin)
+                if not new_card and prev_rec and isinstance(prev_rec, dict):
+                    new_card = str(prev_rec.get("card") or "").strip()[:40]
                 entry = {
                     "name": name,
                     "short": short,
                     "brand": str(rec.get("brand") or "")[:40],
-                    "card": str(rec.get("card") or "")[:40],
+                    "card": new_card,
                     "fuelType": ft,
                     "gasNorm": as_num(rec.get("gasNorm"), 12),
                     "benzinNorm": as_num(rec.get("benzinNorm"), 4),

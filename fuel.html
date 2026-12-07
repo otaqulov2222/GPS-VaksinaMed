@@ -1327,6 +1327,10 @@ table.gtable th {
 }
 
 table.gtable td.num { font-family: var(--mono); text-align: right; }
+/* Karta raqami bo'sh katakcha — sariq fon */
+table.gtable td.cell-nocard { background: #fff9e6 !important; }
+table.gtable td.cell-nocard input { background: transparent; color: #7a4700; font-style: italic; }
+table.gtable td.cell-nocard input::placeholder { color: #b87a00; opacity: 1; }
 
 table.gtable tr:hover td { background: #f3f4f6; }
 table.gtable tr.month-sum-row { cursor: pointer; transition: background 0.12s ease; }
