@@ -1438,9 +1438,8 @@ _LIVE_FLEET_CACHE = {"at": 0.0, "payload": None}
 _LIVE_FLEET_TTL = 8.0  # poll ~8s bilan mos — kesh hit oshadi, Wialon bosimi kamayadi
 _LIVE_SESSION_LOCK = threading.Lock()
 _LIVE_SESSION = {"client": None, "sig": None}
-_LIVE_HTTP_TIMEOUT = 12  # live uchun qisqa — UI 45s kutmasin
-# OSRM yo'l-snap har poll da 6 ta parallel HTTP + 2.4s — Live sekinlashardi.
-# Default OFF. Kerak bo'lsa: VM_LIVE_OSRM=1
+_LIVE_HTTP_TIMEOUT = 25  # login+units uchun; brauzer vmApi 16s — baribir cache/stale bor
+# OSRM yo'l-snap sekin — default OFF (VM_LIVE_OSRM=1 bilan yoqiladi)
 _LIVE_OSRM_ENABLED = (os.environ.get("VM_LIVE_OSRM") or "").strip().lower() in (
     "1",
     "true",

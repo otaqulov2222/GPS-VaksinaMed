@@ -1137,8 +1137,10 @@ async function liveFetch() {
   const refreshBtn = liveEl('live-refresh');
   if (refreshBtn) refreshBtn.classList.add('is-busy');
   try {
-    const d = await vmApi('/api/office/gps/live');
-    if (!d || d.ok === false) {
+    const d = await vmApi('/api/office/gps/live', { timeoutMs: 28000 });
+    // d.ok === true bo'lishi shart — buzilgan javob {} bo'lib kelganda
+    // avvalgi kod bo'sh ro'yxat ko'rsatib qo'yardи (fix: empty)
+    if (!d || d.ok !== true) {
       liveSetClock(d && d.error ? d.error : 'GPS xato', true);
       const box = liveEl('live-list');
       if (box && !LIVE.units.length) {

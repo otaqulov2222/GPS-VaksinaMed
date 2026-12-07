@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m153"
+VM_BUILD = "m154"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -4946,25 +4946,12 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
                     _record_http_activity(self, ctx, obj)
         except Exception:
             pass
+        # Ixcham JSON (gzip NI bu yerda QILMAYMIZ: nginx o'zi gzip qiladi;
+        # ikki marta siqilsa brauzer JSON ni o'qiy olmaydi → Live bo'sh qolardi)
         raw = json.dumps(obj, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-        # Katta JSON (report/bootstrap/live) — gzip bilan 3–8x tezroq tarmoq
-        enc = (self.headers.get("Accept-Encoding") or "").lower()
-        use_gzip = "gzip" in enc and len(raw) >= 1200
-        body = raw
-        if use_gzip:
-            try:
-                import gzip as _gzip
-
-                body = _gzip.compress(raw, compresslevel=4)
-            except Exception:
-                use_gzip = False
-                body = raw
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        if use_gzip:
-            self.send_header("Content-Encoding", "gzip")
-            self.send_header("Vary", "Accept-Encoding")
-        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Length", str(len(raw)))
         if set_cookie:
             self.send_header(
                 "Set-Cookie",
@@ -4979,7 +4966,7 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             self.send_header("ETag", etag)
             self._cache_override = "private, no-cache"
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(raw)
 
     def send_vm_boot_js(self):
         """Xarita raqamlarini 1,2,3… qilish — API orqali (HTML/JS keshidan mustaqil)."""
