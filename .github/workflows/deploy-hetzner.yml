@@ -48,3 +48,17 @@ jobs:
             exit 0
           fi
           echo "Deploy qabul qilindi."
+
+      - name: Post-deploy smoke check (JSON contract)
+        run: |
+          set -euo pipefail
+          BASE="https://vaksinamedgps.uz"
+          # server pull/restart uchun kichik pauza
+          sleep 8
+          H1="$(curl -sS --max-time 20 "$BASE/api/health" || true)"
+          H2="$(curl -sS --max-time 20 "$BASE/api/vm-build" || true)"
+          echo "/api/health => $H1"
+          echo "/api/vm-build => $H2"
+          echo "$H1" | grep -q '"ok"[[:space:]]*:[[:space:]]*true'
+          echo "$H2" | grep -q '"ok"[[:space:]]*:[[:space:]]*true'
+          echo "$H2" | grep -q '"build"'
