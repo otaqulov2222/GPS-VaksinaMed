@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m158"
+VM_BUILD = "m159"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -3618,107 +3618,153 @@ class OfficeStore:
                 "mechanic": str(body["firm"].get("mechanic") or "")[:80],
             }
         if isinstance(body.get("docs"), dict):
-            def _doc_compact(p):
-                return re.sub(r"[\s/\-_]+", "", str(p or "")).upper()
+            # Eski brauzer oynasi (stale rev) hujjatlarni qayta yozmasin
+            skip_docs = False
+            try:
+                base_rev = body.get("baseRev")
+                if base_rev is None:
+                    base_rev = body.get("metaRev")
+                if base_rev is not None:
+                    br = int(base_rev)
+                    cr = int(cur.get("rev") or 0)
+                    if br >= 0 and cr > 0 and br < cr:
+                        skip_docs = True
+                        print(
+                            "[WARN] fuel:meta docs skipped — stale rev %s < %s"
+                            % (br, cr)
+                        )
+            except Exception:
+                skip_docs = False
 
-            def _norm_due(v):
-                """Muddat tugash sanasi — qanday kelsa shunday (oy qo'shilmaydi)."""
-                s = str(v or "").strip()
-                if not s:
-                    return ""
-                if re.match(r"^\d{4}-\d{2}-\d{2}$", s):
+            if not skip_docs:
+                allow_empty = bool(
+                    body.get("allowEmptyDocs")
+                    or body.get("docsAllowClear")
+                    or body.get("docsTouched")
+                )
+
+                def _doc_compact(p):
+                    return re.sub(r"[\s/\-_]+", "", str(p or "")).upper()
+
+                def _norm_due(v):
+                    """Muddat tugash sanasi — qanday kelsa shunday (oy qo'shilmaydi)."""
+                    s = str(v or "").strip()
+                    if not s:
+                        return ""
+                    if re.match(r"^\d{4}-\d{2}-\d{2}$", s):
+                        return s[:10]
+                    m = re.match(r"^(\d{1,2})[./](\d{1,2})[./](\d{4})$", s)
+                    if m:
+                        return "%s-%02d-%02d" % (m.group(3), int(m.group(2)), int(m.group(1)))
                     return s[:10]
-                m = re.match(r"^(\d{1,2})[./](\d{1,2})[./](\d{4})$", s)
-                if m:
-                    return "%s-%02d-%02d" % (m.group(3), int(m.group(2)), int(m.group(1)))
-                return s[:10]
 
-            def _merge_doc_item(old_item, new_item):
-                out = {}
-                for key in ("insurance", "tech", "ads", "cylinder"):
-                    od = old_item.get(key) if isinstance(old_item.get(key), dict) else {}
-                    nd = new_item.get(key) if isinstance(new_item.get(key), dict) else {}
-                    old_due = _norm_due(od.get("due"))
-                    new_due = _norm_due(nd.get("due"))
-                    # Bo'sh due eski qiymatni o'chirmasin; yangi sana o'zgarmasdan yoziladi
-                    due = new_due if new_due else old_due
-                    months = int(as_num(nd.get("months"), as_num(od.get("months"), 12)))
-                    if months < 1:
-                        months = 1
-                    if months > 60:
-                        months = 60
-                    out[key] = {"due": due, "months": months}
-                return out
-
-            incoming = {}
-            for i, (plate, rec) in enumerate(body["docs"].items()):
-                if i >= 200 or not isinstance(rec, dict):
-                    continue
-                item = {}
-                for key in ("insurance", "tech", "ads", "cylinder"):
-                    d = rec.get(key) if isinstance(rec.get(key), dict) else {}
-                    months = int(as_num(d.get("months"), 12))
-                    if months < 1:
-                        months = 1
-                    if months > 60:
-                        months = 60
-                    item[key] = {
-                        "due": _norm_due(d.get("due")),
-                        "months": months,
-                    }
-                p = str(plate).strip()[:32]
-                if not p:
-                    continue
-                incoming[p] = item
-
-            prev_docs = cur.get("docs") if isinstance(cur.get("docs"), dict) else {}
-
-            def _filled_dues(docs_map):
-                n_filled = 0
-                for rec in (docs_map or {}).values():
-                    if not isinstance(rec, dict):
-                        continue
+                def _merge_doc_item(old_item, new_item, clear_empty=False):
+                    out = {}
                     for key in ("insurance", "tech", "ads", "cylinder"):
-                        block = rec.get(key) if isinstance(rec.get(key), dict) else {}
-                        if str((block or {}).get("due") or "").strip():
-                            n_filled += 1
-                return n_filled
+                        od = old_item.get(key) if isinstance(old_item.get(key), dict) else {}
+                        nd = new_item.get(key) if isinstance(new_item.get(key), dict) else {}
+                        old_due = _norm_due(od.get("due"))
+                        new_due = _norm_due(nd.get("due"))
+                        # Oddiy: bo'sh due eski qiymatni o'chirmasin.
+                        # clear_empty=True (foydalanuvchi hujjat tahriri): tozalangan sana saqlansin.
+                        if new_due:
+                            due = new_due
+                        elif clear_empty:
+                            due = ""
+                        else:
+                            due = old_due
+                        months = int(as_num(nd.get("months"), as_num(od.get("months"), 12)))
+                        if months < 1:
+                            months = 1
+                        if months > 60:
+                            months = 60
+                        out[key] = {"due": due, "months": months}
+                    return out
 
-            # Himoya: kelayotgan docs hammasi bo'sh, eskiida esa sanalar bor → eski saqlansin
-            if _filled_dues(incoming) == 0 and _filled_dues(prev_docs) > 0:
-                print("[WARN] fuel:meta docs save ignored — incoming empty, keeping previous docs")
-            else:
-                # Canonical plate bo'yicha dublikatlarni yig'ish
-                merged_docs = {}
-                by_compact = {}
-                for plate, rec in prev_docs.items():
-                    if not isinstance(rec, dict):
+                incoming = {}
+                for i, (plate, rec) in enumerate(body["docs"].items()):
+                    if i >= 200 or not isinstance(rec, dict):
                         continue
+                    item = {}
+                    for key in ("insurance", "tech", "ads", "cylinder"):
+                        d = rec.get(key) if isinstance(rec.get(key), dict) else {}
+                        months = int(as_num(d.get("months"), 12))
+                        if months < 1:
+                            months = 1
+                        if months > 60:
+                            months = 60
+                        item[key] = {
+                            "due": _norm_due(d.get("due")),
+                            "months": months,
+                        }
                     p = str(plate).strip()[:32]
                     if not p:
                         continue
-                    ck = _doc_compact(p)
-                    if ck in by_compact:
-                        old_p = by_compact[ck]
-                        merged_docs[old_p] = _merge_doc_item(merged_docs.get(old_p, {}), rec)
-                    else:
-                        by_compact[ck] = p
-                        merged_docs[p] = dict(rec)
+                    incoming[p] = item
 
-                for plate, rec in incoming.items():
-                    ck = _doc_compact(plate)
-                    if ck in by_compact:
-                        old_p = by_compact[ck]
-                        merged_docs[old_p] = _merge_doc_item(merged_docs.get(old_p, {}), rec)
-                        # Afzal kalit: bo'shliqli "01 331 MLA"
-                        if " " in plate and plate != old_p:
-                            merged_docs[plate] = merged_docs.pop(old_p)
+                prev_docs = cur.get("docs") if isinstance(cur.get("docs"), dict) else {}
+
+                def _filled_dues(docs_map):
+                    n_filled = 0
+                    for rec in (docs_map or {}).values():
+                        if not isinstance(rec, dict):
+                            continue
+                        for key in ("insurance", "tech", "ads", "cylinder"):
+                            block = rec.get(key) if isinstance(rec.get(key), dict) else {}
+                            if str((block or {}).get("due") or "").strip():
+                                n_filled += 1
+                    return n_filled
+
+                # Himoya: kelayotgan docs hammasi bo'sh, eskiida esa sanalar bor → eski saqlansin
+                # (lekin foydalanuvchi ataylab tozalagan bo'lsa — allow_empty bilan o'tadi)
+                if (
+                    (not allow_empty)
+                    and _filled_dues(incoming) == 0
+                    and _filled_dues(prev_docs) > 0
+                ):
+                    print("[WARN] fuel:meta docs save ignored — incoming empty, keeping previous docs")
+                else:
+                    # Canonical plate bo'yicha dublikatlarni yig'ish
+                    merged_docs = {}
+                    by_compact = {}
+                    for plate, rec in prev_docs.items():
+                        if not isinstance(rec, dict):
+                            continue
+                        p = str(plate).strip()[:32]
+                        if not p:
+                            continue
+                        ck = _doc_compact(p)
+                        if ck in by_compact:
+                            old_p = by_compact[ck]
+                            # Eski dublikatlarni birlashtirish — bo'sh hech narsani o'chirmaydi
+                            merged_docs[old_p] = _merge_doc_item(
+                                merged_docs.get(old_p, {}), rec, clear_empty=False
+                            )
+                        else:
+                            by_compact[ck] = p
+                            merged_docs[p] = dict(rec)
+
+                    for plate, rec in incoming.items():
+                        ck = _doc_compact(plate)
+                        if ck in by_compact:
+                            old_p = by_compact[ck]
+                            merged_docs[old_p] = _merge_doc_item(
+                                merged_docs.get(old_p, {}), rec, clear_empty=allow_empty
+                            )
+                            # Afzal kalit: bo'shliqli "01 331 MLA"
+                            if " " in plate and plate != old_p:
+                                merged_docs[plate] = merged_docs.pop(old_p)
+                                by_compact[ck] = plate
+                        else:
                             by_compact[ck] = plate
-                    else:
-                        by_compact[ck] = plate
-                        merged_docs[plate] = rec
+                            merged_docs[plate] = rec
 
-                cur["docs"] = merged_docs
+                    cur["docs"] = merged_docs
+        try:
+            cur["rev"] = int(cur.get("rev") or 0) + 1
+        except Exception:
+            cur["rev"] = 1
+        cur["updatedAt"] = iso_now()
         self._save("fuel:meta", cur)
         # Audit: nima o'zgardi (karta / hujjat / qo'shish / o'chirish)
         try:

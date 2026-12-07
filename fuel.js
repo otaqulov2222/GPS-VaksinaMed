@@ -55,7 +55,10 @@ const STATE = {
   saveFailCount: 0,
   persistDurable: null,
   persistKind: '',
-  heartbeatTimer: null
+  heartbeatTimer: null,
+  /** Hujjatlar tahrirlandi — faqat shunda docs serverga yuboriladi */
+  docsDirty: false,
+  metaRev: 0
 };
 
 function esc(s) {
@@ -1071,42 +1074,13 @@ function normalizeDocsMap() {
 }
 
 /**
- * Seed faqat BO'SH hujjat maydonlarini to'ldiradi.
- * Foydalanuvchi Yangilash/tahririni HECH QACHON seed bilan qayta yozmaydi
- * (oldingi xato: 331 tech due !== seed → butun jadval qayta seedlanardi).
+ * Seed endi meta.docs ni UMUMAN o'zgartirmaydi.
+ * Sabab: bo'sh maydonni seed bilan to'ldirish → keyin mashina/narx saqlanganda
+ * eski muddatlar yana serverga yozilib, 5 ta ogohlantirish yana 7 ga qaytardi.
+ * Birinchi marta seed kerak bo'lsa — faqat import_docs (qo'lda).
  */
 function applyDocsSeedToMeta() {
-  const seed = window.VM_DOCS_SEED;
-  if (!seed || typeof seed !== 'object') return Promise.resolve(false);
-  STATE.meta.docs = STATE.meta.docs || {};
-  normalizeDocsMap();
-  let changed = false;
-  Object.keys(seed).forEach((plate) => {
-    const seedRec = seed[plate];
-    if (!seedRec || typeof seedRec !== 'object') return;
-    if (typeof fleetIsRetired === 'function' && fleetIsRetired(plate)) return;
-    const dest = ensureDocsRec(plate);
-    if (!dest) return;
-    DOC_KEYS.forEach((dk) => {
-      const sk = seedRec[dk.k];
-      if (!sk || typeof sk !== 'object') return;
-      if (!dest[dk.k]) dest[dk.k] = { due: '', months: 12 };
-      const curDue = String(dest[dk.k].due || '').trim();
-      const seedDue = String(sk.due || '').trim();
-      if (!curDue && seedDue) {
-        dest[dk.k].due = seedDue;
-        dest[dk.k].months = n(sk.months) > 0 ? n(sk.months) : (n(dest[dk.k].months) || 12);
-        changed = true;
-      } else if (!(n(dest[dk.k].months) > 0) && n(sk.months) > 0) {
-        dest[dk.k].months = n(sk.months);
-        changed = true;
-      }
-    });
-  });
-  // Faqat xotirada to'ldiramiz — har safar seed ni serverga yozib yubormaymiz
-  // (bo'sh docs o'chib ketganda eski seed qayta "yonib" ketmasin).
-  // Saqlash: foydalanuvchi sana o'zgartirganda yoki «O'zgarishlarni saqlash» da.
-  return Promise.resolve(changed);
+  return Promise.resolve(false);
 }
 
 async function loadAll() {
@@ -1122,6 +1096,8 @@ async function loadAll() {
   ]);
   STATE.meta = normalizeMeta(meta.meta);
   normalizeDocsMap();
+  STATE.metaRev = Number(STATE.meta.rev || 0) || 0;
+  STATE.docsDirty = false;
   try {
     STATE._serverMetaSnapshot = JSON.parse(JSON.stringify(STATE.meta));
   } catch (_e) {
@@ -1488,15 +1464,23 @@ function mergeMetaPreferFilled(base, overlay) {
   return out;
 }
 
-function preserveMetaFromServerSnapshot() {
+function preserveMetaFromServerSnapshot(opts) {
+  opts = opts || {};
   if (!STATE._serverMetaSnapshot) return;
+  const localDocs = STATE.meta && STATE.meta.docs;
   STATE.meta = mergeMetaPreferFilled(STATE._serverMetaSnapshot, STATE.meta);
+  // Hujjat tahriri ketayotganda snapshot eski sanani qayta yozmasin
+  if (opts.keepLocalDocs && localDocs && typeof localDocs === 'object') {
+    STATE.meta.docs = localDocs;
+  }
 }
 
-async function saveMeta() {
+async function saveMeta(opts) {
+  opts = opts || {};
+  const includeDocs = opts.includeDocs === true || STATE.docsDirty === true;
   readCarsTableToMeta();
   fleet().forEach(f => ensureVehicleMeta(f.car));
-  normalizeDocsMap();
+  if (includeDocs) normalizeDocsMap();
   // Bo'sh ismli yangi mashinalar ham nom bilan saqlansin
   Object.keys(STATE.meta.vehicles || {}).forEach((plate) => {
     const rec = STATE.meta.vehicles[plate];
@@ -1514,13 +1498,29 @@ async function saveMeta() {
     }
   });
   // Brauzerdagi bo'sh katak serverdagi to'liq kartani o'chirmasin
-  preserveMetaFromServerSnapshot();
+  // Lekin hujjat sanalarini eski snapshot bilan qayta yozmaymiz
+  preserveMetaFromServerSnapshot({ keepLocalDocs: includeDocs });
+  const payload = {
+    vehicles: STATE.meta.vehicles || {},
+    stations: STATE.meta.stations || [],
+    firm: STATE.meta.firm || {},
+    baseRev: Number(STATE.metaRev || (STATE.meta && STATE.meta.rev) || 0) || 0
+  };
+  // MUHIM: docs faqat haqiqatan tahrirlanganda yuboriladi.
+  // Aks holda kunlik/mashina saqlash eski docs bilan ogohlantirishni qaytarardi.
+  if (includeDocs) {
+    payload.docs = STATE.meta.docs || {};
+    payload.allowEmptyDocs = true;
+    payload.docsTouched = true;
+  }
   const d = await vmApi('/api/office/fuel/meta', {
     method: 'POST',
-    body: JSON.stringify(STATE.meta)
+    body: JSON.stringify(payload)
   });
   STATE.meta = normalizeMeta(d.meta || STATE.meta);
   normalizeDocsMap();
+  STATE.metaRev = Number(STATE.meta.rev || 0) || 0;
+  STATE.docsDirty = false;
   try {
     STATE._serverMetaSnapshot = JSON.parse(JSON.stringify(STATE.meta));
   } catch (_e) {
@@ -3491,8 +3491,9 @@ function renderDocs() {
         // Muddat tugash sanasi — ekrandagidek, hech narsa qo'shilmasin
         dest[k].due = normalizeDueYmd(el.value);
       }
+      STATE.docsDirty = true;
       try {
-        await saveMeta();
+        await saveMeta({ includeDocs: true });
         const due = dest[k].due;
         const left = daysLeft(due);
         toast(due
@@ -3526,8 +3527,9 @@ function renderDocs() {
       if (!dest[k]) dest[k] = { due: '', months: 12 };
       dest[k].due = next;
       dest[k].months = months;
+      STATE.docsDirty = true;
       try {
-        await saveMeta();
+        await saveMeta({ includeDocs: true });
         toast('Muddat: ' + dueDisp(next) + ' · ' + daysLeft(next) + ' kun');
       } catch (err) {
         toast(err.message || 'Saqlanmadi');
@@ -6431,7 +6433,8 @@ async function restoreBackup(file) {
   if (data.meta) {
     // Zaxira to'ldirilgan + joriy to'ldirilgan → bo'sh hech narsani o'chirmaydi
     STATE.meta = mergeMetaPreferFilled(STATE.meta, normalizeMeta(data.meta));
-    await saveMeta();
+    STATE.docsDirty = true;
+    await saveMeta({ includeDocs: true });
   }
   const month = data.month || STATE.month;
   const cars = data.cars || (data.data && data.data.cars);
