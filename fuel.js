@@ -56,8 +56,11 @@ const STATE = {
   persistDurable: null,
   persistKind: '',
   heartbeatTimer: null,
-  /** Hujjatlar tahrirlandi — faqat shunda docs serverga yuboriladi */
+  /** Bo‘limlar alohida saqlanadi — boshqa bo‘limni “yo‘lakdan” yozmaslik uchun */
   docsDirty: false,
+  vehiclesDirty: false,
+  stationsDirty: false,
+  firmDirty: false,
   metaRev: 0
 };
 
@@ -930,7 +933,8 @@ async function saveMonth(opts) {
           body: JSON.stringify(payload)
         });
         rememberPersistInfo(d);
-        try { await saveMeta(); } catch (e) { /* meta alohida */ }
+        // MUHIM: oy saqlash meta (hujjat/norma/karta) ni UMUMAN yozmaydi.
+        // Aks holda kunlik saqlash eski meta bilan hujjat/normani qaytarardi.
         Object.keys(STATE.cars || {}).forEach(k => {
           STATE.cars[k]._fromServer = true;
           delete STATE.cars[k]._replaceDays;
@@ -1212,7 +1216,13 @@ function readCarsTableToMeta() {
     tr.querySelectorAll('[data-v]').forEach(el => {
       const k = el.getAttribute('data-v');
       if (k === 'name' || k === 'brand' || k === 'card' || k === 'fuelType') {
-        rec[k] = el.value;
+        // Bo'sh card/brand — mavjud qiymatni o'chirmaymiz (saqlashda ham server himoya qiladi)
+        const raw = String(el.value || '');
+        if ((k === 'card' || k === 'brand') && !raw.trim() && String(rec[k] || '').trim()) {
+          /* keep */
+        } else {
+          rec[k] = el.value;
+        }
       } else if (k === 'mixLiqPct') {
         if (!carNeedsMixLiqPct(plate)) return;
         const raw = String(el.value || '').trim();
@@ -1220,7 +1230,12 @@ function readCarsTableToMeta() {
       } else if (k === 'mixPct') {
         rec.mixPct = clampMixPct(el.value);
       } else {
-        rec[k] = n(el.value);
+        const raw = String(el.value || '').trim();
+        // Bo'sh katak 0 bo'lib norma/narxni o'chirmasin
+        if (!raw && ['gasNorm', 'benzinNorm', 'gasPrice', 'benzinPrice'].includes(k)) return;
+        const val = n(el.value);
+        if (val <= 0 && n(rec[k]) > 0 && ['gasNorm', 'benzinNorm', 'gasPrice', 'benzinPrice'].includes(k)) return;
+        rec[k] = val;
       }
       if (k === 'name') {
         const nm = String(el.value || '').trim();
@@ -1425,11 +1440,18 @@ function carsToSave(opts) {
   return normalizeCarMap(out);
 }
 
-/** Bo'sh maydon to'ldirilgan qiymatni o'chirmasin (karta/hujjat himoya). */
+/** Bo'sh / 0 maydon to'ldirilgan qiymatni o'chirmasin (karta/norma/hujjat himoya). */
 function mergeMetaPreferFilled(base, overlay) {
   const b = normalizeMeta(base);
   const o = normalizeMeta(overlay);
   const out = normalizeMeta(Object.assign({}, b, o));
+  const preferNum = (ovv, bvv, fallback) => {
+    const oNum = n(ovv);
+    const bNum = n(bvv);
+    if (oNum > 0) return oNum;
+    if (bNum > 0) return bNum;
+    return fallback;
+  };
   out.vehicles = Object.assign({}, b.vehicles || {});
   Object.keys(o.vehicles || {}).forEach((plate) => {
     const ov = o.vehicles[plate] || {};
@@ -1437,7 +1459,17 @@ function mergeMetaPreferFilled(base, overlay) {
     out.vehicles[plate] = Object.assign({}, bv, ov, {
       card: String(ov.card || '').trim() || String(bv.card || '').trim(),
       brand: String(ov.brand || '').trim() || String(bv.brand || '').trim(),
-      name: String(ov.name || '').trim() || String(bv.name || '').trim() || plate
+      name: String(ov.name || '').trim() || String(bv.name || '').trim() || plate,
+      fuelType: String(ov.fuelType || '').trim() || String(bv.fuelType || '').trim() || 'mixed',
+      gasNorm: preferNum(ov.gasNorm, bv.gasNorm, 12),
+      benzinNorm: preferNum(ov.benzinNorm, bv.benzinNorm, 4),
+      gasPrice: preferNum(ov.gasPrice, bv.gasPrice, 5200),
+      benzinPrice: preferNum(ov.benzinPrice, bv.benzinPrice, 11000),
+      kind: String(ov.kind || '').trim() || String(bv.kind || '').trim(),
+      model: String(ov.model || '').trim() || String(bv.model || '').trim(),
+      nameHistory: (Array.isArray(ov.nameHistory) && ov.nameHistory.length)
+        ? ov.nameHistory
+        : (Array.isArray(bv.nameHistory) ? bv.nameHistory : [])
     });
   });
   Object.keys(b.vehicles || {}).forEach((plate) => {
@@ -1475,44 +1507,77 @@ function preserveMetaFromServerSnapshot(opts) {
   }
 }
 
+function resolveMetaSections(opts) {
+  opts = opts || {};
+  if (Array.isArray(opts.sections) && opts.sections.length) {
+    return opts.sections.slice();
+  }
+  const docs = opts.includeDocs === true || STATE.docsDirty === true;
+  const stations = opts.stationsOnly === true || opts.includeStations === true || STATE.stationsDirty === true;
+  const firm = opts.firmOnly === true || opts.includeFirm === true || STATE.firmDirty === true;
+  const vehicles = opts.includeVehicles === true || opts.vehiclesOnly === true || STATE.vehiclesDirty === true;
+  const out = [];
+  // Faqat tegilgan bo‘lim — boshqasini “yo‘lakdan” yozmaymiz
+  if (docs) out.push('docs');
+  if (stations) out.push('stations');
+  if (firm) out.push('firm');
+  if (vehicles) out.push('vehicles');
+  if (!out.length) out.push('vehicles');
+  // Hujjat-only: vehicles qo‘shilmasin (eski oynadagi norma/kartani qaytarmaslik)
+  if (docs && !vehicles && !opts.includeVehicles && !STATE.vehiclesDirty) {
+    return out.filter((s) => s !== 'vehicles');
+  }
+  return out;
+}
+
 async function saveMeta(opts) {
   opts = opts || {};
-  const includeDocs = opts.includeDocs === true || STATE.docsDirty === true;
-  readCarsTableToMeta();
-  fleet().forEach(f => ensureVehicleMeta(f.car));
-  if (includeDocs) normalizeDocsMap();
-  // Bo'sh ismli yangi mashinalar ham nom bilan saqlansin
-  Object.keys(STATE.meta.vehicles || {}).forEach((plate) => {
-    const rec = STATE.meta.vehicles[plate];
-    if (!rec || typeof rec !== 'object') return;
-    if (!String(rec.name || '').trim()) rec.name = plate;
-    if (typeof fleetNormalizePersonName === 'function') {
-      rec.name = fleetNormalizePersonName(rec.name) || rec.name;
-    }
-    const looksPlate = /^\d{2}\b/.test(String(rec.name || ''));
-    const shortNow = String(rec.short || '').trim();
-    const wantShort = (typeof fleetShortFromName === 'function' ? fleetShortFromName(rec.name) : '') || rec.name;
-    const badShort = !shortNow || (typeof fleetIsPatronymicToken === 'function' && fleetIsPatronymicToken(shortNow));
-    if (!looksPlate || badShort) {
-      rec.short = wantShort;
-    }
-  });
+  const sections = resolveMetaSections(opts);
+  const want = Object.create(null);
+  sections.forEach((s) => { want[s] = true; });
+
+  if (want.vehicles) {
+    readCarsTableToMeta();
+    // Butun parkni ensureVehicleMeta bilan default norma inventar qilMAYmiz
+    Object.keys(STATE.meta.vehicles || {}).forEach((plate) => {
+      const rec = STATE.meta.vehicles[plate];
+      if (!rec || typeof rec !== 'object') return;
+      if (!String(rec.name || '').trim()) rec.name = plate;
+      if (typeof fleetNormalizePersonName === 'function') {
+        rec.name = fleetNormalizePersonName(rec.name) || rec.name;
+      }
+      const looksPlate = /^\d{2}\b/.test(String(rec.name || ''));
+      const shortNow = String(rec.short || '').trim();
+      const wantShort = (typeof fleetShortFromName === 'function' ? fleetShortFromName(rec.name) : '') || rec.name;
+      const badShort = !shortNow || (typeof fleetIsPatronymicToken === 'function' && fleetIsPatronymicToken(shortNow));
+      if (!looksPlate || badShort) {
+        rec.short = wantShort;
+      }
+    });
+  }
+  if (want.docs) normalizeDocsMap();
+
   // Brauzerdagi bo'sh katak serverdagi to'liq kartani o'chirmasin
-  // Lekin hujjat sanalarini eski snapshot bilan qayta yozmaymiz
-  preserveMetaFromServerSnapshot({ keepLocalDocs: includeDocs });
+  preserveMetaFromServerSnapshot({ keepLocalDocs: !!want.docs });
+
   const payload = {
-    vehicles: STATE.meta.vehicles || {},
-    stations: STATE.meta.stations || [],
-    firm: STATE.meta.firm || {},
     baseRev: Number(STATE.metaRev || (STATE.meta && STATE.meta.rev) || 0) || 0
   };
-  // MUHIM: docs faqat haqiqatan tahrirlanganda yuboriladi.
-  // Aks holda kunlik/mashina saqlash eski docs bilan ogohlantirishni qaytarardi.
-  if (includeDocs) {
+  if (want.vehicles) payload.vehicles = STATE.meta.vehicles || {};
+  if (want.stations) {
+    payload.stations = STATE.meta.stations || [];
+    payload.stationsTouched = true;
+  }
+  if (want.firm) {
+    payload.firm = STATE.meta.firm || {};
+    payload.firmTouched = true;
+  }
+  if (want.docs) {
     payload.docs = STATE.meta.docs || {};
     payload.allowEmptyDocs = true;
     payload.docsTouched = true;
   }
+
   const d = await vmApi('/api/office/fuel/meta', {
     method: 'POST',
     body: JSON.stringify(payload)
@@ -1520,7 +1585,10 @@ async function saveMeta(opts) {
   STATE.meta = normalizeMeta(d.meta || STATE.meta);
   normalizeDocsMap();
   STATE.metaRev = Number(STATE.meta.rev || 0) || 0;
-  STATE.docsDirty = false;
+  if (want.docs) STATE.docsDirty = false;
+  if (want.vehicles) STATE.vehiclesDirty = false;
+  if (want.stations) STATE.stationsDirty = false;
+  if (want.firm) STATE.firmDirty = false;
   try {
     STATE._serverMetaSnapshot = JSON.parse(JSON.stringify(STATE.meta));
   } catch (_e) {
@@ -1536,7 +1604,8 @@ function scheduleMetaSave() {
   clearTimeout(STATE.metaSaveTimer);
   STATE.metaSaveTimer = setTimeout(async () => {
     try {
-      await saveMeta();
+      STATE.vehiclesDirty = true;
+      await saveMeta({ sections: ['vehicles'] });
       const st = document.getElementById('nv-save-st');
       if (st) st.textContent = 'Avto-saqlandi';
     } catch (e) {
@@ -1591,7 +1660,8 @@ async function saveCarsMeta() {
   const st = document.getElementById('nv-save-st');
   try {
     readCarsTableToMeta();
-    await saveMeta();
+    STATE.vehiclesDirty = true;
+    await saveMeta({ sections: ['vehicles'] });
     if (typeof applyFleetNameOverrides === 'function') {
       applyFleetNameOverrides(STATE.meta.vehicles || {});
     }
@@ -2938,7 +3008,8 @@ function renderOfficial() {
       director: document.getElementById('firm-director').value.trim(),
       mechanic: document.getElementById('firm-mechanic').value.trim()
     };
-    await saveMeta();
+    STATE.firmDirty = true;
+    await saveMeta({ sections: ['firm'] });
   };
   ['firm-name','firm-director','firm-mechanic'].forEach(id => {
     const el = document.getElementById(id);
@@ -3021,7 +3092,8 @@ function renderStations() {
     if (!v) return;
     STATE.meta.stations = STATE.meta.stations || [];
     if (!STATE.meta.stations.includes(v)) STATE.meta.stations.push(v);
-    await saveMeta();
+    STATE.stationsDirty = true;
+    await saveMeta({ sections: ['stations'] });
     renderStations();
     stationDatalist();
   };
@@ -3033,7 +3105,8 @@ function renderStations() {
           confirm: 'Bu zapravka nomini o\'chirasizmi?',
           action: async () => {
             STATE.meta.stations.splice(i, 1);
-            await saveMeta();
+            STATE.stationsDirty = true;
+            await saveMeta({ sections: ['stations'] });
           }
         });
         if (ok) {
@@ -3043,7 +3116,8 @@ function renderStations() {
         return;
       }
       STATE.meta.stations.splice(i, 1);
-      await saveMeta();
+      STATE.stationsDirty = true;
+      await saveMeta({ sections: ['stations'] });
       renderStations();
       stationDatalist();
     };
@@ -3493,7 +3567,7 @@ function renderDocs() {
       }
       STATE.docsDirty = true;
       try {
-        await saveMeta({ includeDocs: true });
+        await saveMeta({ sections: ['docs'], includeDocs: true });
         const due = dest[k].due;
         const left = daysLeft(due);
         toast(due
@@ -3529,7 +3603,7 @@ function renderDocs() {
       dest[k].months = months;
       STATE.docsDirty = true;
       try {
-        await saveMeta({ includeDocs: true });
+        await saveMeta({ sections: ['docs'], includeDocs: true });
         toast('Muddat: ' + dueDisp(next) + ' · ' + daysLeft(next) + ' kun');
       } catch (err) {
         toast(err.message || 'Saqlanmadi');
@@ -3642,7 +3716,8 @@ function renderCars() {
     }
     getCar(car);
     try {
-      await saveMeta();
+      STATE.vehiclesDirty = true;
+      await saveMeta({ sections: ['vehicles'] });
       if (typeof applyFleetNameOverrides === 'function') {
         applyFleetNameOverrides(STATE.meta.vehicles || {});
       }
@@ -3717,7 +3792,8 @@ function renderCars() {
           confirm: plate + ' ni ro\'yxatdan yashirish?',
           action: async () => {
             ensureVehicleMeta(plate).hidden = true;
-            await saveMeta();
+            STATE.vehiclesDirty = true;
+            await saveMeta({ sections: ['vehicles'] });
             if (STATE.car === plate) STATE.car = fleet()[0] && fleet()[0].car;
           }
         });
@@ -3726,7 +3802,8 @@ function renderCars() {
       }
       if (!confirm(plate + ' ni ro\'yxatdan yashirish?')) return;
       ensureVehicleMeta(plate).hidden = true;
-      await saveMeta();
+      STATE.vehiclesDirty = true;
+      await saveMeta({ sections: ['vehicles'] });
       if (STATE.car === plate) STATE.car = fleet()[0] && fleet()[0].car;
       renderAll();
     };
@@ -4381,7 +4458,8 @@ async function commitDriverRename() {
 
   closeDriverRenameModal();
   try {
-    await saveMeta();
+    STATE.vehiclesDirty = true;
+    await saveMeta({ sections: ['vehicles'] });
     if (typeof applyFleetNameOverrides === 'function') {
       applyFleetNameOverrides(STATE.meta.vehicles || {});
     }
@@ -5835,7 +5913,7 @@ async function runExcelImportPack(pack) {
   markDirty();
   writeParams();
   await renderAll();
-  await saveMeta();
+  // Excel import faqat oy ma'lumotini yozadi — meta/hujjatni "yo'lakdan" o'zgartirmaydi
   await saveMonth();
   renderCarryWarn();
   let msg = '✓ Fayl yuklandi — ' + filled + ' mashina to\'ldirildi.';
@@ -6433,8 +6511,7 @@ async function restoreBackup(file) {
   if (data.meta) {
     // Zaxira to'ldirilgan + joriy to'ldirilgan → bo'sh hech narsani o'chirmaydi
     STATE.meta = mergeMetaPreferFilled(STATE.meta, normalizeMeta(data.meta));
-    STATE.docsDirty = true;
-    await saveMeta({ includeDocs: true });
+    await saveMeta({ sections: ['vehicles', 'stations', 'firm', 'docs'], includeDocs: true });
   }
   const month = data.month || STATE.month;
   const cars = data.cars || (data.data && data.data.cars);
@@ -6640,7 +6717,8 @@ function bind() {
       STATE.meta.stations = STATE.meta.stations || [];
       if (!STATE.meta.stations.includes(el.value)) {
         STATE.meta.stations.push(el.value);
-        saveMeta();
+        STATE.stationsDirty = true;
+        saveMeta({ sections: ['stations'] });
         stationDatalist();
       }
     }

@@ -148,7 +148,7 @@ async function assignDriver(plate, name) {
   rec.name = name;
   rec.short = name.split(' ')[0] || rec.short;
   rec.hidden = false;
-  if (typeof saveMeta === 'function') await saveMeta();
+  if (typeof saveMeta === 'function') await saveMeta({ sections: ['vehicles'] });
   if (typeof getCar === 'function') {
     const car = getCar(plate);
     const day = Number((nowLocal().slice(8, 10)));

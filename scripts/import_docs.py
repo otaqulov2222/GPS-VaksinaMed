@@ -112,7 +112,45 @@ def main():
     cur_docs = meta.get("docs") if isinstance(meta.get("docs"), dict) else {}
     merged = dict(cur_docs)
     ok = 0
+    filled = 0
     skipped = []
+    # Default: faqat BO'SH muddatlarni to'ldirish.
+    # To'liq seed overwrite uchun: IMPORT_DOCS_FORCE=1
+    force = str(os.environ.get("IMPORT_DOCS_FORCE") or "").strip() in ("1", "true", "yes")
+
+    def merge_fill_empty(existing: dict, seeded: dict) -> tuple[dict, int]:
+        out = dict(existing or {})
+        n_fill = 0
+        for k in DOC_KEYS:
+            old = out.get(k) if isinstance(out.get(k), dict) else {}
+            new = seeded.get(k) if isinstance(seeded.get(k), dict) else {}
+            old_due = str(old.get("due") or "").strip()
+            new_due = str(new.get("due") or "").strip()
+            if force:
+                out[k] = {
+                    "due": new_due,
+                    "months": int(new.get("months") or old.get("months") or 12),
+                }
+                if new_due and new_due != old_due:
+                    n_fill += 1
+            else:
+                if old_due:
+                    out[k] = {
+                        "due": old_due,
+                        "months": int(old.get("months") or new.get("months") or 12),
+                    }
+                elif new_due:
+                    out[k] = {
+                        "due": new_due,
+                        "months": int(new.get("months") or 12),
+                    }
+                    n_fill += 1
+                else:
+                    out[k] = {
+                        "due": "",
+                        "months": int(old.get("months") or new.get("months") or 12),
+                    }
+        return out, n_fill
 
     for raw_plate, rec in seed_docs.items():
         if str(raw_plate).startswith("_"):
@@ -124,16 +162,22 @@ def main():
         if not plate:
             skipped.append(raw_plate)
             continue
-        merged[plate] = norm_doc(rec)
+        seeded = norm_doc(rec)
+        existing = merged.get(plate) if isinstance(merged.get(plate), dict) else {}
+        merged[plate], n_fill = merge_fill_empty(existing, seeded)
         ok += 1
-        print("OK", plate)
+        filled += n_fill
+        print("OK", plate, ("FORCE" if force else ("fill=%d" % n_fill)))
 
     if skipped:
         print("SKIP:", skipped)
 
     # Faqat docs — vehicles/stations/firm o'zgarmaydi
-    office.save_fuel_meta({"docs": merged})
-    print("Saqlandi: %d ta mashina (jami docs=%d)" % (ok, len(merged)))
+    office.save_fuel_meta({"docs": merged, "docsTouched": True, "allowEmptyDocs": False})
+    print(
+        "Saqlandi: %d ta mashina (jami docs=%d, yangi/to'ldirilgan maydon=%d, force=%s)"
+        % (ok, len(merged), filled, force)
+    )
     return 0 if ok else 1
 
 

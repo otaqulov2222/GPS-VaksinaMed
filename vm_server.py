@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m159"
+VM_BUILD = "m160"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -3036,8 +3036,12 @@ class OfficeStore:
                 stations = list(meta.get("stations") or [])
                 if st_name not in stations:
                     stations.append(st_name)
-                    meta["stations"] = stations[:120]
-                    self._save("fuel:meta", meta)
+                    # merge/rev/audit orqali — raw _save emas
+                    self.save_fuel_meta({
+                        "stations": stations[:120],
+                        "stationsTouched": True,
+                    })
+                    meta = self.fuel_meta()
 
             if "mode" not in drow:
                 drow["mode"] = "benzin" if (ben_add > 0 and gas_add <= 0) else "gaz"
@@ -3533,35 +3537,78 @@ class OfficeStore:
                     short = short_in or short_from_person_name(name)
                 else:
                     short = short_from_person_name(name)
-                # Oldingi kalit bo'yicha eski yozuvni olish (card va boshqa maydonlar saqlanib qolsin)
+                # Oldingi kalit bo'yicha eski yozuvni olish (card/norma/kind saqlansin)
                 old_key2 = by_compact.get(_compact(p))
                 prev_rec = vehicles.get(old_key2) if old_key2 else None
+                if not isinstance(prev_rec, dict):
+                    prev_rec = {}
+
+                def _keep_pos(key, default):
+                    """Bo'sh/0 kelib mavjud musbat qiymatni o'chirmasin."""
+                    raw = rec.get(key)
+                    prev_v = as_num(prev_rec.get(key), default)
+                    if raw is None or str(raw).strip() == "":
+                        return prev_v if prev_rec else default
+                    val = as_num(raw, 0.0)
+                    if val <= 0 and prev_rec and prev_v > 0:
+                        return prev_v
+                    return val if val > 0 else (prev_v if prev_rec else default)
+
                 new_card = str(rec.get("card") or "").strip()[:40]
                 new_brand = str(rec.get("brand") or "").strip()[:40]
-                # Yangi card/brand bo'sh kelsa — eski qiymatni saqlab qolamiz
-                if prev_rec and isinstance(prev_rec, dict):
-                    if not new_card:
-                        new_card = str(prev_rec.get("card") or "").strip()[:40]
-                    if not new_brand:
-                        new_brand = str(prev_rec.get("brand") or "").strip()[:40]
-                entry = {
-                    "name": name,
-                    "short": short,
-                    "brand": new_brand,
-                    "card": new_card,
-                    "fuelType": ft,
-                    "gasNorm": as_num(rec.get("gasNorm"), 12),
-                    "benzinNorm": as_num(rec.get("benzinNorm"), 4),
-                    "gasPrice": as_num(rec.get("gasPrice"), 5200),
-                    "benzinPrice": as_num(rec.get("benzinPrice"), 11000),
-                    "hidden": bool(rec.get("hidden")),
-                }
+                if not new_card:
+                    new_card = str(prev_rec.get("card") or "").strip()[:40]
+                if not new_brand:
+                    new_brand = str(prev_rec.get("brand") or "").strip()[:40]
+
+                # fuelType: kelmagan/bo'sh → eski
+                ft_in = str(rec.get("fuelType") or "").strip()[:12]
+                if ft_in not in ("mixed", "gaz", "benzin", "dizel", "dizel_gaz"):
+                    ft_in = str(prev_rec.get("fuelType") or ft or "mixed")[:12]
+                    if ft_in not in ("mixed", "gaz", "benzin", "dizel", "dizel_gaz"):
+                        ft_in = "mixed"
+
+                # Avval eski yozuv — keyin faqat kelgan maydonlar
+                entry = dict(prev_rec)
+                entry.update(
+                    {
+                        "name": name,
+                        "short": short,
+                        "brand": new_brand,
+                        "card": new_card,
+                        "fuelType": ft_in,
+                        "gasNorm": _keep_pos("gasNorm", 12),
+                        "benzinNorm": _keep_pos("benzinNorm", 4),
+                        "gasPrice": _keep_pos("gasPrice", 5200),
+                        "benzinPrice": _keep_pos("benzinPrice", 11000),
+                        "hidden": bool(rec.get("hidden")) if ("hidden" in rec) else bool(prev_rec.get("hidden")),
+                    }
+                )
                 kind = str(rec.get("kind") or "").strip().lower()[:12]
                 if kind in ("truck", "damas", "labo", "car"):
                     entry["kind"] = kind
+                elif str(prev_rec.get("kind") or "").strip().lower() in ("truck", "damas", "labo", "car"):
+                    entry["kind"] = str(prev_rec.get("kind")).strip().lower()[:12]
                 model = str(rec.get("model") or "").strip().lower()[:16]
                 if re.fullmatch(r"[a-z0-9_]{2,16}", model):
                     entry["model"] = model
+                elif re.fullmatch(r"[a-z0-9_]{2,16}", str(prev_rec.get("model") or "").strip().lower()):
+                    entry["model"] = str(prev_rec.get("model")).strip().lower()[:16]
+                # mixPct / mixLiqPct — faqat kelganda yoziladi, aks holda eski saqlanadi
+                if "mixPct" in rec:
+                    try:
+                        entry["mixPct"] = max(0, min(100, float(as_num(rec.get("mixPct"), 70))))
+                    except Exception:
+                        pass
+                if "mixLiqPct" in rec:
+                    raw_ml = rec.get("mixLiqPct")
+                    if raw_ml is None or str(raw_ml).strip() == "":
+                        entry.pop("mixLiqPct", None)
+                    else:
+                        try:
+                            entry["mixLiqPct"] = max(0, min(100, float(as_num(raw_ml, 0))))
+                        except Exception:
+                            pass
                 # Haydovchi ism tarixi (sana + buyruq asosi/raqami)
                 ck = _compact(p)
                 old_key = by_compact.get(ck)
@@ -3610,13 +3657,30 @@ class OfficeStore:
 
             cur["vehicles"] = vehicles
         if isinstance(body.get("stations"), list):
-            cur["stations"] = [str(s).strip()[:80] for s in body["stations"] if str(s).strip()][:80]
+            incoming_st = [str(s).strip()[:80] for s in body["stations"] if str(s).strip()][:80]
+            prev_st = cur.get("stations") if isinstance(cur.get("stations"), list) else []
+            # Bo'sh ro'yxat kelib eski zapravkalarni o'chirmasin (unless stationsTouched + allow empty)
+            if incoming_st:
+                cur["stations"] = incoming_st
+            elif body.get("allowEmptyStations") and body.get("stationsTouched"):
+                cur["stations"] = []
+            elif prev_st:
+                print("[WARN] fuel:meta stations save ignored — incoming empty, keeping previous")
+            else:
+                cur["stations"] = []
         if isinstance(body.get("firm"), dict):
+            prev_firm = cur.get("firm") if isinstance(cur.get("firm"), dict) else {}
+            new_name = str(body["firm"].get("name") or "").strip()[:80]
+            new_dir = str(body["firm"].get("director") or "").strip()[:80]
+            new_mech = str(body["firm"].get("mechanic") or "").strip()[:80]
             cur["firm"] = {
-                "name": str(body["firm"].get("name") or "VAKSINA HEALTHCARE MChJ")[:80],
-                "director": str(body["firm"].get("director") or "")[:80],
-                "mechanic": str(body["firm"].get("mechanic") or "")[:80],
+                "name": new_name or str(prev_firm.get("name") or "VAKSINA HEALTHCARE MChJ")[:80],
+                "director": new_dir if new_dir or body.get("firmTouched") else str(prev_firm.get("director") or "")[:80],
+                "mechanic": new_mech if new_mech or body.get("firmTouched") else str(prev_firm.get("mechanic") or "")[:80],
             }
+            if body.get("firmTouched"):
+                cur["firm"]["director"] = new_dir
+                cur["firm"]["mechanic"] = new_mech
         if isinstance(body.get("docs"), dict):
             # Eski brauzer oynasi (stale rev) hujjatlarni qayta yozmasin
             skip_docs = False
