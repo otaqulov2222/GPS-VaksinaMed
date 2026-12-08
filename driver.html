@@ -1,9 +1,9 @@
 <!DOCTYPE html>
 <html lang="uz">
 <head>
-<script src="canonical-url.js"></script>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<script src="canonical-url.js?v=7"></script>
 <title>GPS</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -11,7 +11,7 @@
 <link rel="dns-prefetch" href="https://tile.openstreetmap.org">
 <link rel="dns-prefetch" href="https://server.arcgisonline.com">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-<link rel="stylesheet" href="shell.css?v=42"/>
+<link rel="stylesheet" href="shell.css?v=43"/>
 <style>
 *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 html { scrollbar-width: thin; scrollbar-color: #cbd5e1 #f1f5f9; }
@@ -900,6 +900,7 @@ let drvMarkers = Object.create(null);
 let drvTrack = [];
 let drvGen = 0;
 let drvFitSig = '';
+let drvSelected = '';
 let showTele = false;
 try { showTele = localStorage.getItem('vm_drv_tele') === '1'; } catch (e) {}
 
@@ -1304,6 +1305,7 @@ function setMapInfo(day, snapped) {
   el.hidden = !(drvTrack.length || NUMS.ordered.length);
 }
 function selectStop(key, fromList) {
+  drvSelected = String(key || '');
   document.querySelectorAll('.tl-item.is-sel').forEach(x => x.classList.remove('is-sel'));
   const row = document.querySelector(`.tl-item[data-key="${CSS.escape(key)}"]`);
   if (row) {

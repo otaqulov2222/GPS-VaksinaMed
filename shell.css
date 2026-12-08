@@ -699,7 +699,8 @@ body.app-body::before {
 }
 
 /* Mobile drawer — app shell */
-@media (max-width: 980px) {
+/* 980px yoki touch-telefon (Desktop site / keng WebView ham) */
+@media (max-width: 980px), (hover: none) and (pointer: coarse) and (max-width: 1280px) {
   html {
     height: 100%;
     overflow: hidden;
@@ -982,7 +983,8 @@ body.app-body::before {
   }
 }
 
-@media (max-width: 980px) {
+/* 980px yoki touch-telefon (Desktop site / keng WebView ham) */
+@media (max-width: 980px), (hover: none) and (pointer: coarse) and (max-width: 1280px) {
   .pw-eye {
     width: 44px !important;
     height: 44px !important;
@@ -1874,7 +1876,8 @@ button.fov-card.fov-alert.is-filtering {
 .ddh-btn:hover { border-color: #1a5fb4; color: #1a5fb4; background: #f4f8fd; }
 .ddh-btn.is-accent { background: #eef4fb; border-color: #bfd4ec; color: #1a5fb4; }
 
-@media (max-width: 980px) {
+/* 980px yoki touch-telefon (Desktop site / keng WebView ham) */
+@media (max-width: 980px), (hover: none) and (pointer: coarse) and (max-width: 1280px) {
   .tb-dash-bar { order: 3; width: 100%; justify-content: space-between; }
   .tb-gps-pill { display: inline-flex; }
   .fb-search { width: 100%; }
@@ -1927,7 +1930,8 @@ button.fov-card.fov-alert.is-filtering {
   display: block;
   transition: transform .2s ease;
 }
-@media (max-width: 980px) {
+/* 980px yoki touch-telefon (Desktop site / keng WebView ham) */
+@media (max-width: 980px), (hover: none) and (pointer: coarse) and (max-width: 1280px) {
   .nav-collapse-btn { display: none !important; }
 }
 
@@ -2183,7 +2187,8 @@ button.fov-card.fov-alert.is-filtering {
 }
 
 /* 2) Tablet & Mobile Shell (<= 980px) */
-@media (max-width: 980px) {
+/* 980px yoki touch-telefon (Desktop site / keng WebView ham) */
+@media (max-width: 980px), (hover: none) and (pointer: coarse) and (max-width: 1280px) {
   .app-main > .topbar,
   .app-shell .topbar {
     height: auto !important;
@@ -2299,4 +2304,62 @@ button.fov-card.fov-alert.is-filtering {
   .tb-dash-bar { justify-content: center; }
   .tb-date-nav { width: 100%; justify-content: space-between; }
   .tb-date-pill { flex: 1 1 auto; justify-content: center; }
+}
+
+/* Desktop site / WebView: CSS width katta, ekran telefon — mayda shrink oldini olish */
+html.vm-phone body.app-body,
+body.app-body.vm-phone {
+  --shell-topbar-h: calc(52px + env(safe-area-inset-top, 0px));
+}
+html.vm-phone .app-shell,
+body.vm-phone .app-shell {
+  grid-template-columns: 1fr !important;
+  padding: 0 !important;
+  gap: 0 !important;
+  z-index: auto !important;
+}
+html.vm-phone .app-main,
+body.vm-phone .app-main {
+  border-radius: 0 !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding-bottom: calc(72px + env(safe-area-inset-bottom, 0px)) !important;
+}
+html.vm-phone .nav-burger,
+body.vm-phone .nav-burger {
+  display: inline-flex !important;
+  align-self: center;
+  min-width: 44px;
+  min-height: 44px;
+}
+html.vm-phone .nav-rail,
+body.vm-phone .nav-rail {
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: min(88vw, 320px) !important;
+  height: 100% !important;
+  height: 100dvh !important;
+  max-height: 100dvh !important;
+  border-radius: 0 20px 20px 0 !important;
+  transform: translateX(calc(-100% - 24px)) !important;
+  z-index: 220 !important;
+  box-shadow: 0 16px 48px rgba(11, 31, 58, 0.32) !important;
+}
+html.vm-phone .nav-open-cb:checked ~ .app-shell .nav-rail,
+html.vm-phone .nav-open-cb:checked + .nav-scrim + .app-shell .nav-rail,
+body.vm-phone .nav-open-cb:checked ~ .app-shell .nav-rail,
+body.vm-phone .nav-open-cb:checked + .nav-scrim + .app-shell .nav-rail {
+  transform: translateX(0) !important;
+}
+html.vm-phone .nav-open-cb:checked ~ .nav-scrim,
+html.vm-phone .nav-open-cb:checked + .nav-scrim,
+body.vm-phone .nav-open-cb:checked ~ .nav-scrim,
+body.vm-phone .nav-open-cb:checked + .nav-scrim {
+  display: block !important;
+}
+html.vm-phone .nav-scrim,
+body.vm-phone .nav-scrim {
+  z-index: 200 !important;
+  background: rgba(11, 31, 58, 0.45) !important;
 }

@@ -1,7 +1,7 @@
 /* VaksinaMed PWA — shell cache (API hech qachon keshlanmaydi). */
 /* v6: activate faqat ESKI keshni o‘chiradi (joriy precache saqlanadi).
    JS/CSS — network-first. */
-const CACHE = 'vm-shell-v16';
+const CACHE = 'vm-shell-v17';
 const PRECACHE = [
   '/offline.html',
   '/logo/apple-touch-icon.png?v=5',
@@ -11,7 +11,7 @@ const PRECACHE = [
   '/logo/favicon-pin.svg?v=5',
   '/favicon.ico?v=5',
   '/site.webmanifest?v=5',
-  '/canonical-url.js',
+  '/canonical-url.js?v=7',
 ];
 
 self.addEventListener('install', (event) => {
