@@ -21,60 +21,59 @@
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
 }
 body.app-body { font-family: var(--sans); background: var(--bg); color: var(--ink); font-size: 13px; }
-.au-wrap { width: 100%; max-width: none; margin: 0; padding: 16px 20px 36px; }
-.au-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.au-wrap { width: 100%; max-width: none; margin: 0; padding: 10px 14px 24px; }
+.au-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
 .au-kpi {
-  background: var(--card); border: 1px solid var(--line); border-radius: 16px;
-  padding: 14px 16px; border-top: 3px solid var(--accent);
-  box-shadow: 0 1px 3px rgba(15, 23, 42, .04), 0 8px 24px rgba(15, 23, 42, .04);
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  padding: 8px 12px; border-top: 2px solid var(--accent);
 }
 .au-kpi.is-ok { border-top-color: #059669; }
 .au-kpi.is-warn { border-top-color: #d97706; }
 .au-kpi.is-bad { border-top-color: #dc2626; }
-.au-kpi i { display: block; font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
-.au-kpi b { display: block; margin-top: 6px; font: 700 24px/1.1 var(--mono); color: var(--ink); }
-.au-kpi s { display: block; text-decoration: none; margin-top: 4px; font-size: 11.5px; color: var(--muted); }
+.au-kpi i { display: block; font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.au-kpi b { display: block; margin-top: 2px; font: 700 20px/1.1 var(--mono); color: var(--ink); }
+.au-kpi s { display: none; }
 
 .au-card {
-  background: var(--card); border: 1px solid var(--line); border-radius: 16px;
-  overflow: hidden; box-shadow: 0 1px 3px rgba(15, 23, 42, .04), 0 8px 24px rgba(15, 23, 42, .04);
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  overflow: hidden; margin-bottom: 10px;
 }
 .au-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
-  padding: 14px 16px; background: #f8fafc; border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+  padding: 8px 12px; background: #f8fafc; border-bottom: 1px solid var(--line);
 }
-.au-head h2 { font-size: 15px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 8px; }
-.au-cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
-.au-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.au-head h2 { font-size: 13.5px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.au-cnt { font: 600 11px/1 var(--mono); color: var(--muted); }
+.au-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .au-inp, .au-sel {
-  height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid #cbd5e1;
-  background: #fff; font: 500 12.5px/1 var(--sans); color: var(--ink);
+  height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #cbd5e1;
+  background: #fff; font: 500 12px/1 var(--sans); color: var(--ink);
 }
-.au-inp { min-width: 220px; }
-.au-inp:focus, .au-sel:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
+.au-inp { min-width: 180px; }
+.au-inp:focus, .au-sel:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(37, 99, 235, .12); }
 .au-btn {
-  height: 36px; padding: 0 14px; border-radius: 10px; border: 1px solid #cbd5e1;
-  background: #fff; color: var(--ink); font: 600 12.5px/1 var(--sans); cursor: pointer;
+  height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #cbd5e1;
+  background: #fff; color: var(--ink); font: 600 12px/1 var(--sans); cursor: pointer;
 }
 .au-btn:hover { border-color: var(--accent); color: var(--accent); }
 .au-btn.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 .au-table-wrap { overflow-x: auto; }
-.au-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.au-table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
 .au-table th {
-  text-align: left; padding: 11px 14px; font-size: 10.5px; font-weight: 700;
-  text-transform: uppercase; letter-spacing: .06em; color: var(--muted);
+  text-align: left; padding: 7px 8px; font-size: 10px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
   background: #f8fafc; border-bottom: 1px solid var(--line); white-space: nowrap;
 }
-.au-table td { padding: 11px 14px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
+.au-table td { padding: 6px 8px; border-bottom: 1px solid #eef2f7; vertical-align: middle; }
 .au-table tr:hover td { background: #f8fbff; }
-.au-time { font-family: var(--mono); font-size: 12px; color: #334155; white-space: nowrap; }
-.au-who { display: flex; flex-direction: column; gap: 2px; }
-.au-who b { font-size: 13px; color: var(--ink); }
-.au-who span { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.au-time { font-family: var(--mono); font-size: 11.5px; color: #334155; white-space: nowrap; }
+.au-who { display: flex; flex-direction: column; gap: 1px; }
+.au-who b { font-size: 12.5px; color: var(--ink); }
+.au-who span { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
 .au-cat {
-  display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px;
-  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em;
+  display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px;
+  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
   background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; white-space: nowrap;
 }
 .au-cat.c-davomat { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
@@ -86,26 +85,60 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
 .au-cat.c-vhk { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
 .au-cat.c-kirish { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
 .au-act { font-weight: 600; color: var(--ink); }
-.au-det { color: #475569; max-width: 360px; overflow-wrap: anywhere; }
-.au-ip { font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
-.au-empty { padding: 32px 16px; text-align: center; color: var(--muted); font-size: 13px; }
-.au-restore { margin-bottom: 14px; }
-.au-restore .au-head h2 small { font-weight: 500; color: var(--muted); font-size: 12px; margin-left: 8px; }
-.au-snap-note { padding: 10px 16px; font-size: 12.5px; color: #475569; border-bottom: 1px solid var(--line); background: #fffbeb; }
-.au-snap-cur { padding: 10px 16px; font-size: 12.5px; color: #334155; border-bottom: 1px solid var(--line); background: #f8fafc; }
+.au-det { color: #475569; overflow-wrap: anywhere; }
+.au-ip { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
+.au-empty { padding: 18px 12px; text-align: center; color: var(--muted); font-size: 12.5px; }
+
+/* —— Vosstanovleniya: zich jadval —— */
+.au-restore { margin-bottom: 10px; }
+.au-restore .au-head h2 small { font-weight: 500; color: var(--muted); font-size: 11px; }
+.au-snap-bar {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 6px 12px; font-size: 11.5px; color: #334155;
+  border-bottom: 1px solid var(--line); background: #fffbeb;
+}
+.au-snap-bar b { font-weight: 700; color: #92400e; }
+.au-snap-bar span { color: #64748b; }
+.au-snap-table { table-layout: fixed; }
+.au-snap-table col.c-id { width: 42px; }
+.au-snap-table col.c-at { width: 148px; }
+.au-snap-table col.c-doc { width: 118px; }
+.au-snap-table col.c-veh { width: 128px; }
+.au-snap-table col.c-st { width: 56px; }
+.au-snap-table col.c-act { width: auto; }
+.au-snap-table th, .au-snap-table td { padding: 5px 6px; }
+.au-snap-table td.num { font-family: var(--mono); font-size: 11.5px; text-align: center; white-space: nowrap; }
+.au-snap-table td.meta { font-size: 11.5px; white-space: nowrap; color: #334155; }
+.au-acts {
+  display: inline-flex; flex-wrap: nowrap; gap: 4px; align-items: center;
+}
 .au-btn-sm {
-  height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #cbd5e1;
-  background: #fff; color: var(--ink); font: 600 11.5px/1 var(--sans); cursor: pointer; margin: 2px;
+  height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid #cbd5e1;
+  background: #fff; color: var(--ink); font: 600 11px/1 var(--sans); cursor: pointer;
+  white-space: nowrap;
 }
 .au-btn-sm:hover { border-color: var(--accent); color: var(--accent); }
-.au-btn-sm.is-docs { border-color: #f59e0b; color: #b45309; }
-.au-btn-sm.is-docs:hover { background: #fffbeb; }
-.au-btn-sm.is-all { border-color: #059669; color: #047857; }
-.au-btn-sm.is-all:hover { background: #ecfdf5; }
+.au-btn-sm.is-docs { border-color: #f59e0b; color: #b45309; background: #fffbeb; }
+.au-btn-sm.is-docs:hover { background: #fef3c7; }
+.au-btn-sm.is-veh { border-color: #93c5fd; color: #1d4ed8; background: #eff6ff; }
+.au-btn-sm.is-veh:hover { background: #dbeafe; }
+.au-btn-sm.is-all { border-color: #059669; color: #047857; background: #ecfdf5; }
+.au-btn-sm.is-all:hover { background: #d1fae5; }
 .au-btn-sm:disabled { opacity: .5; cursor: wait; }
+
+/* Amallar jadvali — ustunlar zich */
+.au-log-table col.c-t { width: 132px; }
+.au-log-table col.c-w { width: 140px; }
+.au-log-table col.c-c { width: 96px; }
+.au-log-table col.c-a { width: 220px; }
+.au-log-table col.c-d { width: auto; }
+.au-log-table col.c-ip { width: 110px; }
+
 @media (max-width: 900px) {
   .au-kpis { grid-template-columns: 1fr 1fr; }
-  .au-inp { min-width: 160px; flex: 1; }
+  .au-inp { min-width: 140px; flex: 1; }
+  .au-acts { flex-wrap: wrap; }
+  .au-snap-table, .au-log-table { table-layout: auto; }
 }
 </style>
 </head>
@@ -158,23 +191,24 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
 
       <section class="au-card au-restore">
         <div class="au-head">
-          <h2>Vosstanovleniya <small>avtomatik zaxiradan tiklash</small></h2>
-          <button type="button" class="au-btn is-on" id="au-snap-reload">Zaxiralarni yangilash</button>
+          <h2>Vosstanovleniya <small>· zaxiradan tiklash</small></h2>
+          <button type="button" class="au-btn is-on" id="au-snap-reload">Yangilash</button>
         </div>
-        <div class="au-snap-note">
-          Har bir saqlashdan oldin tizim Boshqaruv holatini (hujjat / mashina-karta / zapravka) zaxiralaydi.
-          Yo‘qolgan yoki noto‘g‘ri o‘zgargan ma’lumotni shu yerdan qaytarishingiz mumkin. Tiklashdan oldin joriy holat ham zaxiralanadi.
+        <div class="au-snap-bar" id="au-snap-cur">
+          <b>Hozir:</b> <span>yuklanmoqda…</span>
         </div>
-        <div class="au-snap-cur" id="au-snap-cur">Joriy holat yuklanmoqda…</div>
         <div class="au-table-wrap">
-          <table class="au-table">
+          <table class="au-table au-snap-table">
+            <colgroup>
+              <col class="c-id"><col class="c-at"><col class="c-doc"><col class="c-veh"><col class="c-st"><col class="c-act">
+            </colgroup>
             <thead>
               <tr>
                 <th>#</th>
-                <th>Zaxira vaqti</th>
+                <th>Vaqt</th>
                 <th>Hujjat</th>
-                <th>Mashina / karta</th>
-                <th>Zapravka</th>
+                <th>Mashina</th>
+                <th>Zap.</th>
                 <th>Tiklash</th>
               </tr>
             </thead>
@@ -216,14 +250,17 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
           </form>
         </div>
         <div class="au-table-wrap">
-          <table class="au-table">
+          <table class="au-table au-log-table">
+            <colgroup>
+              <col class="c-t"><col class="c-w"><col class="c-c"><col class="c-a"><col class="c-d"><col class="c-ip">
+            </colgroup>
             <thead>
               <tr>
                 <th>Vaqt</th>
                 <th>Kim</th>
                 <th>Bo‘lim</th>
                 <th>Amal</th>
-                <th>Tafsilotlar</th>
+                <th>Tafsilot</th>
                 <th>IP</th>
               </tr>
             </thead>
@@ -360,12 +397,12 @@ async function auLoad() {
 
 function auSnapStatsLine(s) {
   if (!s) return '—';
-  return `${s.docsFilled || 0} sana / ${s.docsPlates || 0} mashina`;
+  return `${s.docsFilled || 0}/${s.docsPlates || 0}`;
 }
 
 function auVehLine(s) {
   if (!s) return '—';
-  return `${s.vehicles || 0} ta · karta ${s.cards || 0}`;
+  return `${s.vehicles || 0} · ${s.cards || 0} karta`;
 }
 
 async function auLoadSnaps() {
@@ -375,33 +412,39 @@ async function auLoadSnaps() {
     const d = await vmApi('/api/office/fuel/meta/snapshots');
     const cur = d.current || {};
     if (curEl) {
-      curEl.textContent = `Hozirgi holat · rev ${cur.rev || 0}` +
-        (cur.at ? ` · ${auFmtTime(cur.at)}` : '') +
-        ` · hujjat: ${auSnapStatsLine(cur)} · mashina: ${auVehLine(cur)} · zapravka: ${cur.stations || 0}`;
+      curEl.innerHTML =
+        '<b>Hozir:</b> <span>rev ' + auEsc(String(cur.rev || 0)) +
+        (cur.at ? ' · ' + auEsc(auFmtTime(cur.at)) : '') +
+        ' · hujjat ' + auEsc(auSnapStatsLine(cur)) +
+        ' · mashina ' + auEsc(auVehLine(cur)) +
+        ' · zap. ' + auEsc(String(cur.stations || 0)) +
+        '</span>';
     }
     const rows = Array.isArray(d.snapshots) ? d.snapshots : [];
     if (!tb) return;
     if (!rows.length) {
-      tb.innerHTML = '<tr><td colspan="6" class="au-empty">Hali zaxira yo‘q — biror saqlashdan keyin paydo bo‘ladi</td></tr>';
+      tb.innerHTML = '<tr><td colspan="6" class="au-empty">Hali zaxira yo‘q</td></tr>';
       return;
     }
     tb.innerHTML = rows.map((s) => `<tr data-snap="${s.id}">
-      <td class="au-time">#${s.id}</td>
+      <td class="num">#${s.id}</td>
       <td class="au-time">${auEsc(auFmtTime(s.at))}</td>
-      <td>${auEsc(auSnapStatsLine(s))}</td>
-      <td>${auEsc(auVehLine(s))}</td>
-      <td>${auEsc(String(s.stations || 0))}</td>
+      <td class="meta">${auEsc(auSnapStatsLine(s))}</td>
+      <td class="meta">${auEsc(auVehLine(s))}</td>
+      <td class="num">${auEsc(String(s.stations || 0))}</td>
       <td>
-        <button type="button" class="au-btn-sm is-docs" data-restore="${s.id}" data-scope="docs">Hujjatni tiklash</button>
-        <button type="button" class="au-btn-sm" data-restore="${s.id}" data-scope="vehicles">Mashina/kartani tiklash</button>
-        <button type="button" class="au-btn-sm is-all" data-restore="${s.id}" data-scope="all">Hammasini tiklash</button>
+        <div class="au-acts">
+          <button type="button" class="au-btn-sm is-docs" data-restore="${s.id}" data-scope="docs" title="Faqat hujjat muddatlari">Hujjat</button>
+          <button type="button" class="au-btn-sm is-veh" data-restore="${s.id}" data-scope="vehicles" title="Mashina / karta / norma">Mashina</button>
+          <button type="button" class="au-btn-sm is-all" data-restore="${s.id}" data-scope="all" title="Hamma meta">Hammasi</button>
+        </div>
       </td>
     </tr>`).join('');
     tb.querySelectorAll('[data-restore]').forEach((btn) => {
       btn.addEventListener('click', () => auRestoreSnap(btn));
     });
   } catch (e) {
-    if (curEl) curEl.textContent = (e && e.message) || 'Zaxira yuklanmadi';
+    if (curEl) curEl.innerHTML = '<b>Xato:</b> <span>' + auEsc((e && e.message) || 'Zaxira yuklanmadi') + '</span>';
     if (tb) tb.innerHTML = `<tr><td colspan="6" class="au-empty">${auEsc((e && e.message) || 'Zaxira yuklanmadi')}</td></tr>`;
   }
 }
