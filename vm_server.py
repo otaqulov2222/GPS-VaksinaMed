@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m163"
+VM_BUILD = "m164"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}

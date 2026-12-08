@@ -91,43 +91,65 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
 .au-ip { font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .au-empty { padding: 24px 14px; text-align: center; color: var(--muted); font-size: 13px; }
 
-/* Vosstanovleniya — ma'lumot chapda, tugmalar o'ngda, o'rtada bo'sh "cho'zilgan" ustun yo'q */
-.au-snap-bar {
-  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
-  padding: 8px 14px; font-size: 12px; border-bottom: 1px solid var(--line); background: #fffbeb;
+/* Zaxiradan tiklash — oddiy kartochkalar */
+.au-help {
+  padding: 12px 14px; font-size: 13px; line-height: 1.45; color: #334155;
+  background: #fffbeb; border-bottom: 1px solid #fde68a;
 }
-.au-snap-bar b { font-weight: 700; color: #92400e; }
-.au-snap-bar span { color: #64748b; }
-.au-snap-table th:not(:last-child),
-.au-snap-table td:not(:last-child) { width: 1%; white-space: nowrap; }
-.au-snap-table td.num { font-family: var(--mono); font-size: 12px; color: #334155; }
-.au-snap-table td.meta { color: #334155; }
-.au-snap-table td.acts-cell { text-align: right; width: auto; }
-.au-acts { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
+.au-help strong { color: #92400e; }
+.au-now {
+  display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
+  padding: 12px 14px; border-bottom: 1px solid var(--line); background: #f8fafc;
+}
+.au-now-item {
+  background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px;
+}
+.au-now-item i { display: block; font-style: normal; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.au-now-item b { display: block; margin-top: 3px; font: 700 16px/1.2 var(--mono); color: var(--ink); }
+.au-snap-list { display: flex; flex-direction: column; }
+.au-snap {
+  display: grid; grid-template-columns: 160px 1fr auto; gap: 12px; align-items: center;
+  padding: 12px 14px; border-bottom: 1px solid #f1f5f9;
+}
+.au-snap:hover { background: #f8fbff; }
+.au-snap-when { min-width: 0; }
+.au-snap-when .id { font: 700 12px/1.2 var(--mono); color: var(--accent); }
+.au-snap-when .tm { margin-top: 4px; font: 600 13px/1.2 var(--mono); color: var(--ink); }
+.au-snap-stats {
+  display: grid; grid-template-columns: repeat(4, minmax(70px, 1fr)); gap: 8px;
+}
+.au-stat {
+  background: #f8fafc; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px;
+}
+.au-stat i { display: block; font-style: normal; font-size: 10px; color: var(--muted); font-weight: 600; }
+.au-stat b { display: block; margin-top: 2px; font: 700 14px/1.2 var(--mono); color: var(--ink); }
+.au-acts { display: flex; flex-direction: column; gap: 6px; min-width: 168px; }
 .au-btn-sm {
-  height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid #cbd5e1;
-  background: #fff; color: var(--ink); font: 600 11.5px/1 var(--sans); cursor: pointer;
-  white-space: nowrap;
+  height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #cbd5e1;
+  background: #fff; color: var(--ink); font: 600 12px/1 var(--sans); cursor: pointer;
+  white-space: nowrap; text-align: center;
 }
 .au-btn-sm:hover { border-color: var(--accent); color: var(--accent); }
-.au-btn-sm.is-docs { border-color: #f59e0b; color: #b45309; }
-.au-btn-sm.is-docs:hover { background: #fffbeb; }
-.au-btn-sm.is-veh { border-color: #93c5fd; color: #1d4ed8; }
-.au-btn-sm.is-veh:hover { background: #eff6ff; }
-.au-btn-sm.is-all { border-color: #34d399; color: #047857; }
-.au-btn-sm.is-all:hover { background: #ecfdf5; }
+.au-btn-sm.is-docs { border-color: #f59e0b; color: #b45309; background: #fffbeb; }
+.au-btn-sm.is-docs:hover { background: #fef3c7; }
+.au-btn-sm.is-veh { border-color: #93c5fd; color: #1d4ed8; background: #eff6ff; }
+.au-btn-sm.is-veh:hover { background: #dbeafe; }
+.au-btn-sm.is-all { border-color: #34d399; color: #047857; background: #ecfdf5; }
+.au-btn-sm.is-all:hover { background: #d1fae5; }
 .au-btn-sm:disabled { opacity: .5; cursor: wait; }
 
 .au-log-table td:nth-child(1),
 .au-log-table td:nth-child(2),
 .au-log-table td:nth-child(3),
-.au-log-table td:nth-child(6) { white-space: nowrap; width: 1%; }
+.au-log-table td:nth-child(6) { white-space: nowrap; }
 
 @media (max-width: 900px) {
   .au-kpis { grid-template-columns: 1fr 1fr; }
+  .au-now { grid-template-columns: 1fr 1fr; }
   .au-inp { min-width: 140px; flex: 1; }
-  .au-acts { flex-wrap: wrap; justify-content: flex-start; }
-  .au-snap-table td.acts-cell { text-align: left; }
+  .au-snap { grid-template-columns: 1fr; }
+  .au-acts { flex-direction: row; flex-wrap: wrap; min-width: 0; }
+  .au-snap-stats { grid-template-columns: 1fr 1fr; }
 }
 </style>
 </head>
@@ -180,28 +202,23 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
 
       <section class="au-card au-restore">
         <div class="au-head">
-          <h2>Vosstanovleniya <small>· zaxiradan tiklash</small></h2>
+          <h2>Zaxiradan tiklash</h2>
           <button type="button" class="au-btn is-on" id="au-snap-reload">Yangilash</button>
         </div>
-        <div class="au-snap-bar" id="au-snap-cur">
-          <b>Hozir:</b> <span>yuklanmoqda…</span>
+        <div class="au-help">
+          <strong>Bu nima?</strong>
+          Boshqaruvdagi hujjat muddatlari, mashina/karta yoki zapravka nomlari o‘chib ketgan yoki noto‘g‘ri o‘zgarganda —
+          shu yerdan <strong>oldingi saqlangan nusxani</strong> qaytarasiz.
+          Har bir saqlashdan oldin tizim avtomatik zaxira oladi. Tiklashdan oldin joriy holat ham zaxiralanadi (orqaga qaytarish mumkin).
         </div>
-        <div class="au-table-wrap">
-          <table class="au-table au-snap-table">
-            <thead>
-              <tr>
-                <th>#</th>
-                <th>Vaqt</th>
-                <th>Hujjat</th>
-                <th>Mashina</th>
-                <th>Zap.</th>
-                <th>Tiklash</th>
-              </tr>
-            </thead>
-            <tbody id="au-snap-tb">
-              <tr><td colspan="6" class="au-empty">Yuklanmoqda…</td></tr>
-            </tbody>
-          </table>
+        <div class="au-now" id="au-snap-cur">
+          <div class="au-now-item"><i>Hujjat sanalari</i><b>—</b></div>
+          <div class="au-now-item"><i>Mashinalar</i><b>—</b></div>
+          <div class="au-now-item"><i>Kartalar</i><b>—</b></div>
+          <div class="au-now-item"><i>Zapravkalar</i><b>—</b></div>
+        </div>
+        <div class="au-snap-list" id="au-snap-tb">
+          <div class="au-empty">Yuklanmoqda…</div>
         </div>
       </section>
 
@@ -387,14 +404,40 @@ async function auLoad() {
   }
 }
 
-function auSnapStatsLine(s) {
-  if (!s) return '—';
-  return `${s.docsFilled || 0} sana · ${s.docsPlates || 0} mashina`;
+function auNowHtml(s, title) {
+  const docs = Number(s && s.docsFilled) || 0;
+  const cars = Number(s && s.vehicles) || 0;
+  const cards = Number(s && s.cards) || 0;
+  const st = Number(s && s.stations) || 0;
+  return '' +
+    '<div class="au-now-item"><i>Hujjat sanalari' + (title ? ' · ' + title : '') + '</i><b>' + docs + '</b></div>' +
+    '<div class="au-now-item"><i>Mashinalar</i><b>' + cars + '</b></div>' +
+    '<div class="au-now-item"><i>Kartalar</i><b>' + cards + '</b></div>' +
+    '<div class="au-now-item"><i>Zapravkalar</i><b>' + st + '</b></div>';
 }
 
-function auVehLine(s) {
-  if (!s) return '—';
-  return `${s.vehicles || 0} ta · ${s.cards || 0} karta`;
+function auSnapCard(s) {
+  const docs = Number(s.docsFilled) || 0;
+  const cars = Number(s.vehicles) || 0;
+  const cards = Number(s.cards) || 0;
+  const st = Number(s.stations) || 0;
+  return `<article class="au-snap" data-snap="${s.id}">
+    <div class="au-snap-when">
+      <div class="id">Zaxira #${s.id}</div>
+      <div class="tm">${auEsc(auFmtTime(s.at))}</div>
+    </div>
+    <div class="au-snap-stats">
+      <div class="au-stat"><i>Hujjat sanalari</i><b>${docs}</b></div>
+      <div class="au-stat"><i>Mashinalar</i><b>${cars}</b></div>
+      <div class="au-stat"><i>Kartalar</i><b>${cards}</b></div>
+      <div class="au-stat"><i>Zapravkalar</i><b>${st}</b></div>
+    </div>
+    <div class="au-acts">
+      <button type="button" class="au-btn-sm is-docs" data-restore="${s.id}" data-scope="docs">Hujjatni tiklash</button>
+      <button type="button" class="au-btn-sm is-veh" data-restore="${s.id}" data-scope="vehicles">Mashina/kartani tiklash</button>
+      <button type="button" class="au-btn-sm is-all" data-restore="${s.id}" data-scope="all">Hammasini tiklash</button>
+    </div>
+  </article>`;
 }
 
 async function auLoadSnaps() {
@@ -404,40 +447,25 @@ async function auLoadSnaps() {
     const d = await vmApi('/api/office/fuel/meta/snapshots');
     const cur = d.current || {};
     if (curEl) {
-      curEl.innerHTML =
-        '<b>Hozir:</b> <span>rev ' + auEsc(String(cur.rev || 0)) +
-        (cur.at ? ' · ' + auEsc(auFmtTime(cur.at)) : '') +
-        ' · hujjat ' + auEsc(auSnapStatsLine(cur)) +
-        ' · mashina ' + auEsc(auVehLine(cur)) +
-        ' · zap. ' + auEsc(String(cur.stations || 0)) +
-        '</span>';
+      const when = cur.at ? auFmtTime(cur.at) : 'hozir';
+      curEl.innerHTML = auNowHtml(cur, when);
     }
     const rows = Array.isArray(d.snapshots) ? d.snapshots : [];
     if (!tb) return;
     if (!rows.length) {
-      tb.innerHTML = '<tr><td colspan="6" class="au-empty">Hali zaxira yo‘q</td></tr>';
+      tb.innerHTML = '<div class="au-empty">Hali zaxira yo‘q. Boshqaruvda biror narsa saqlangandan keyin shu yerda paydo bo‘ladi.</div>';
       return;
     }
-    tb.innerHTML = rows.map((s) => `<tr data-snap="${s.id}">
-      <td class="num">#${s.id}</td>
-      <td class="au-time">${auEsc(auFmtTime(s.at))}</td>
-      <td class="meta">${auEsc(auSnapStatsLine(s))}</td>
-      <td class="meta">${auEsc(auVehLine(s))}</td>
-      <td class="num">${auEsc(String(s.stations || 0))}</td>
-      <td class="acts-cell">
-        <div class="au-acts">
-          <button type="button" class="au-btn-sm is-docs" data-restore="${s.id}" data-scope="docs" title="Faqat hujjat muddatlari">Hujjat</button>
-          <button type="button" class="au-btn-sm is-veh" data-restore="${s.id}" data-scope="vehicles" title="Mashina / karta / norma">Mashina</button>
-          <button type="button" class="au-btn-sm is-all" data-restore="${s.id}" data-scope="all" title="Hamma meta">Hammasi</button>
-        </div>
-      </td>
-    </tr>`).join('');
+    tb.innerHTML = rows.map(auSnapCard).join('');
     tb.querySelectorAll('[data-restore]').forEach((btn) => {
       btn.addEventListener('click', () => auRestoreSnap(btn));
     });
   } catch (e) {
-    if (curEl) curEl.innerHTML = '<b>Xato:</b> <span>' + auEsc((e && e.message) || 'Zaxira yuklanmadi') + '</span>';
-    if (tb) tb.innerHTML = `<tr><td colspan="6" class="au-empty">${auEsc((e && e.message) || 'Zaxira yuklanmadi')}</td></tr>`;
+    if (curEl) {
+      curEl.innerHTML = '<div class="au-now-item" style="grid-column:1/-1"><i>Xato</i><b style="font-size:13px;font-weight:600;color:#b91c1c">' +
+        auEsc((e && e.message) || 'Zaxira yuklanmadi') + '</b></div>';
+    }
+    if (tb) tb.innerHTML = '<div class="au-empty">' + auEsc((e && e.message) || 'Zaxira yuklanmadi') + '</div>';
   }
 }
 
@@ -445,15 +473,15 @@ async function auRestoreSnap(btn) {
   const id = Number(btn.getAttribute('data-restore'));
   const scope = String(btn.getAttribute('data-scope') || 'all');
   const labels = {
-    docs: 'faqat HUJJAT muddatlarini',
-    vehicles: 'faqat MASHINA / KARTA / NORMA ni',
-    all: 'BUTUN Boshqaruv meta holatini (hujjat+mashina+zapravka+firma)'
+    docs: 'faqat HUJJAT MUDDATLARINI (sug‘urta, texnik, reklama, ballon)',
+    vehicles: 'faqat MASHINA / KARTA / NORMA / NARX ni',
+    all: 'HAMMASINI (hujjat + mashina + zapravka + firma)'
   };
   const label = labels[scope] || scope;
   if (!confirm(
-    'VOSSTANOVLENIYA\n\n' +
-    'Zaxira #' + id + ' dan ' + label + ' tiklaysizmi?\n\n' +
-    'Joriy holat avval avtomatik zaxiralanadi (orqaga qaytarish mumkin).\n' +
+    'ZAXIRADAN TIKLASH\n\n' +
+    'Zaxira #' + id + ' dan ' + label + ' qaytariladi.\n\n' +
+    'Hozirgi holat avval zaxiralanadi — xato bo‘lsa yana orqaga qaytarishingiz mumkin.\n\n' +
     'Davom etasizmi?'
   )) return;
   const allBtns = document.querySelectorAll('[data-restore]');
