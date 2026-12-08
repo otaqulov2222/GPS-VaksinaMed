@@ -21,59 +21,61 @@
   --sans: 'IBM Plex Sans', system-ui, sans-serif;
 }
 body.app-body { font-family: var(--sans); background: var(--bg); color: var(--ink); font-size: 13px; }
-.au-wrap { width: 100%; max-width: none; margin: 0; padding: 10px 14px 24px; }
-.au-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 10px; }
+.au-wrap { width: 100%; margin: 0; padding: 14px 18px 28px; }
+
+.au-kpis { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
 .au-kpi {
-  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
-  padding: 8px 12px; border-top: 2px solid var(--accent);
+  background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+  padding: 12px 14px; border-top: 3px solid var(--accent);
 }
 .au-kpi.is-ok { border-top-color: #059669; }
 .au-kpi.is-warn { border-top-color: #d97706; }
 .au-kpi.is-bad { border-top-color: #dc2626; }
-.au-kpi i { display: block; font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
-.au-kpi b { display: block; margin-top: 2px; font: 700 20px/1.1 var(--mono); color: var(--ink); }
-.au-kpi s { display: none; }
+.au-kpi i { display: block; font-style: normal; font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+.au-kpi b { display: block; margin-top: 4px; font: 700 22px/1.15 var(--mono); color: var(--ink); }
+.au-kpi s { display: block; text-decoration: none; margin-top: 3px; font-size: 11px; color: var(--muted); }
 
 .au-card {
   background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-  overflow: hidden; margin-bottom: 10px;
+  overflow: hidden; margin-bottom: 12px;
 }
 .au-head {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
-  padding: 8px 12px; background: #f8fafc; border-bottom: 1px solid var(--line);
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  padding: 10px 14px; background: #f8fafc; border-bottom: 1px solid var(--line);
 }
-.au-head h2 { font-size: 13.5px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.au-cnt { font: 600 11px/1 var(--mono); color: var(--muted); }
-.au-filters { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.au-head h2 { font-size: 14px; font-weight: 700; color: var(--ink); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.au-head h2 small { font-weight: 500; color: var(--muted); font-size: 12px; }
+.au-cnt { font: 600 12px/1 var(--mono); color: var(--muted); }
+.au-filters { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .au-inp, .au-sel {
-  height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid #cbd5e1;
-  background: #fff; font: 500 12px/1 var(--sans); color: var(--ink);
+  height: 34px; padding: 0 11px; border-radius: 8px; border: 1px solid #cbd5e1;
+  background: #fff; font: 500 12.5px/1 var(--sans); color: var(--ink);
 }
-.au-inp { min-width: 180px; }
-.au-inp:focus, .au-sel:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(37, 99, 235, .12); }
+.au-inp { min-width: 200px; }
+.au-inp:focus, .au-sel:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(37, 99, 235, .12); }
 .au-btn {
-  height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid #cbd5e1;
-  background: #fff; color: var(--ink); font: 600 12px/1 var(--sans); cursor: pointer;
+  height: 34px; padding: 0 12px; border-radius: 8px; border: 1px solid #cbd5e1;
+  background: #fff; color: var(--ink); font: 600 12.5px/1 var(--sans); cursor: pointer;
 }
 .au-btn:hover { border-color: var(--accent); color: var(--accent); }
 .au-btn.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
 .au-table-wrap { overflow-x: auto; }
-.au-table { width: 100%; border-collapse: collapse; font-size: 12px; table-layout: fixed; }
+.au-table { width: 100%; border-collapse: collapse; font-size: 12.5px; table-layout: auto; }
 .au-table th {
-  text-align: left; padding: 7px 8px; font-size: 10px; font-weight: 700;
+  text-align: left; padding: 9px 12px; font-size: 10.5px; font-weight: 700;
   text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
   background: #f8fafc; border-bottom: 1px solid var(--line); white-space: nowrap;
 }
-.au-table td { padding: 6px 8px; border-bottom: 1px solid #eef2f7; vertical-align: middle; }
+.au-table td { padding: 9px 12px; border-bottom: 1px solid #f1f5f9; vertical-align: middle; }
 .au-table tr:hover td { background: #f8fbff; }
-.au-time { font-family: var(--mono); font-size: 11.5px; color: #334155; white-space: nowrap; }
-.au-who { display: flex; flex-direction: column; gap: 1px; }
-.au-who b { font-size: 12.5px; color: var(--ink); }
-.au-who span { font-family: var(--mono); font-size: 10.5px; color: var(--muted); }
+.au-time { font-family: var(--mono); font-size: 12px; color: #334155; white-space: nowrap; }
+.au-who { display: flex; flex-direction: column; gap: 2px; min-width: 110px; }
+.au-who b { font-size: 13px; color: var(--ink); font-weight: 600; }
+.au-who span { font-family: var(--mono); font-size: 11px; color: var(--muted); }
 .au-cat {
-  display: inline-flex; align-items: center; padding: 2px 7px; border-radius: 999px;
-  font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
+  display: inline-flex; align-items: center; padding: 3px 8px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .03em;
   background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; white-space: nowrap;
 }
 .au-cat.c-davomat { background: #ecfdf5; color: #047857; border-color: #a7f3d0; }
@@ -84,61 +86,48 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
 .au-cat.c-dorixona { background: #ecfeff; color: #0e7490; border-color: #a5f3fc; }
 .au-cat.c-vhk { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
 .au-cat.c-kirish { background: #f1f5f9; color: #475569; border-color: #cbd5e1; }
-.au-act { font-weight: 600; color: var(--ink); }
-.au-det { color: #475569; overflow-wrap: anywhere; }
-.au-ip { font-family: var(--mono); font-size: 11px; color: var(--muted); white-space: nowrap; }
-.au-empty { padding: 18px 12px; text-align: center; color: var(--muted); font-size: 12.5px; }
+.au-act { font-weight: 600; color: var(--ink); white-space: nowrap; }
+.au-det { color: #475569; max-width: 420px; overflow-wrap: anywhere; }
+.au-ip { font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
+.au-empty { padding: 24px 14px; text-align: center; color: var(--muted); font-size: 13px; }
 
-/* —— Vosstanovleniya: zich jadval —— */
-.au-restore { margin-bottom: 10px; }
-.au-restore .au-head h2 small { font-weight: 500; color: var(--muted); font-size: 11px; }
+/* Vosstanovleniya — ma'lumot chapda, tugmalar o'ngda, o'rtada bo'sh "cho'zilgan" ustun yo'q */
 .au-snap-bar {
-  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
-  padding: 6px 12px; font-size: 11.5px; color: #334155;
-  border-bottom: 1px solid var(--line); background: #fffbeb;
+  display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap;
+  padding: 8px 14px; font-size: 12px; border-bottom: 1px solid var(--line); background: #fffbeb;
 }
 .au-snap-bar b { font-weight: 700; color: #92400e; }
 .au-snap-bar span { color: #64748b; }
-.au-snap-table { table-layout: fixed; }
-.au-snap-table col.c-id { width: 42px; }
-.au-snap-table col.c-at { width: 148px; }
-.au-snap-table col.c-doc { width: 118px; }
-.au-snap-table col.c-veh { width: 128px; }
-.au-snap-table col.c-st { width: 56px; }
-.au-snap-table col.c-act { width: auto; }
-.au-snap-table th, .au-snap-table td { padding: 5px 6px; }
-.au-snap-table td.num { font-family: var(--mono); font-size: 11.5px; text-align: center; white-space: nowrap; }
-.au-snap-table td.meta { font-size: 11.5px; white-space: nowrap; color: #334155; }
-.au-acts {
-  display: inline-flex; flex-wrap: nowrap; gap: 4px; align-items: center;
-}
+.au-snap-table th:not(:last-child),
+.au-snap-table td:not(:last-child) { width: 1%; white-space: nowrap; }
+.au-snap-table td.num { font-family: var(--mono); font-size: 12px; color: #334155; }
+.au-snap-table td.meta { color: #334155; }
+.au-snap-table td.acts-cell { text-align: right; width: auto; }
+.au-acts { display: inline-flex; gap: 6px; align-items: center; justify-content: flex-end; }
 .au-btn-sm {
-  height: 26px; padding: 0 8px; border-radius: 6px; border: 1px solid #cbd5e1;
-  background: #fff; color: var(--ink); font: 600 11px/1 var(--sans); cursor: pointer;
+  height: 28px; padding: 0 10px; border-radius: 7px; border: 1px solid #cbd5e1;
+  background: #fff; color: var(--ink); font: 600 11.5px/1 var(--sans); cursor: pointer;
   white-space: nowrap;
 }
 .au-btn-sm:hover { border-color: var(--accent); color: var(--accent); }
-.au-btn-sm.is-docs { border-color: #f59e0b; color: #b45309; background: #fffbeb; }
-.au-btn-sm.is-docs:hover { background: #fef3c7; }
-.au-btn-sm.is-veh { border-color: #93c5fd; color: #1d4ed8; background: #eff6ff; }
-.au-btn-sm.is-veh:hover { background: #dbeafe; }
-.au-btn-sm.is-all { border-color: #059669; color: #047857; background: #ecfdf5; }
-.au-btn-sm.is-all:hover { background: #d1fae5; }
+.au-btn-sm.is-docs { border-color: #f59e0b; color: #b45309; }
+.au-btn-sm.is-docs:hover { background: #fffbeb; }
+.au-btn-sm.is-veh { border-color: #93c5fd; color: #1d4ed8; }
+.au-btn-sm.is-veh:hover { background: #eff6ff; }
+.au-btn-sm.is-all { border-color: #34d399; color: #047857; }
+.au-btn-sm.is-all:hover { background: #ecfdf5; }
 .au-btn-sm:disabled { opacity: .5; cursor: wait; }
 
-/* Amallar jadvali — ustunlar zich */
-.au-log-table col.c-t { width: 132px; }
-.au-log-table col.c-w { width: 140px; }
-.au-log-table col.c-c { width: 96px; }
-.au-log-table col.c-a { width: 220px; }
-.au-log-table col.c-d { width: auto; }
-.au-log-table col.c-ip { width: 110px; }
+.au-log-table td:nth-child(1),
+.au-log-table td:nth-child(2),
+.au-log-table td:nth-child(3),
+.au-log-table td:nth-child(6) { white-space: nowrap; width: 1%; }
 
 @media (max-width: 900px) {
   .au-kpis { grid-template-columns: 1fr 1fr; }
   .au-inp { min-width: 140px; flex: 1; }
-  .au-acts { flex-wrap: wrap; }
-  .au-snap-table, .au-log-table { table-layout: auto; }
+  .au-acts { flex-wrap: wrap; justify-content: flex-start; }
+  .au-snap-table td.acts-cell { text-align: left; }
 }
 </style>
 </head>
@@ -199,9 +188,6 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
         </div>
         <div class="au-table-wrap">
           <table class="au-table au-snap-table">
-            <colgroup>
-              <col class="c-id"><col class="c-at"><col class="c-doc"><col class="c-veh"><col class="c-st"><col class="c-act">
-            </colgroup>
             <thead>
               <tr>
                 <th>#</th>
@@ -251,9 +237,6 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
         </div>
         <div class="au-table-wrap">
           <table class="au-table au-log-table">
-            <colgroup>
-              <col class="c-t"><col class="c-w"><col class="c-c"><col class="c-a"><col class="c-d"><col class="c-ip">
-            </colgroup>
             <thead>
               <tr>
                 <th>Vaqt</th>
@@ -348,14 +331,23 @@ function auRender() {
   }
   tb.innerHTML = list.map((r) => {
     const c = String(r.cat || 'tizim').toLowerCase();
-    const whoTitle = r.name && r.name !== r.who ? r.name : (r.who || '—');
     const roleUz = auRoleLabel(r.role);
-    const whoSub = r.who ? ('@' + r.who + (roleUz ? ' · ' + roleUz : '')) : '';
+    const login = String(r.who || '').trim();
+    const displayName = String(r.name || '').trim();
+    // Bir marta ko'rsatish — "Admin Pro / @adminpro · Admin Pro" dublikat yo'q
+    let whoTitle = login || displayName || '—';
+    let whoSub = '';
+    if (displayName && login && displayName.toLowerCase() !== login.toLowerCase() && displayName !== roleUz) {
+      whoTitle = displayName;
+      whoSub = '@' + login;
+    } else if (roleUz && roleUz.toLowerCase() !== String(whoTitle).toLowerCase()) {
+      whoSub = roleUz;
+    }
     const actStr = String(r.act || '');
-    const actColor = /o['‘]chir/i.test(actStr) ? 'color:#dc2626' : (/tahrir|almashtir/i.test(actStr) ? 'color:#b45309' : (/saqlan|yaratil|belgilan|tiklan/i.test(actStr) ? 'color:#047857' : ''));
+    const actColor = /o['‘]chir/i.test(actStr) ? 'color:#dc2626' : (/tahrir|almashtir/i.test(actStr) ? 'color:#b45309' : (/saqlan|yaratil|belgilan|tiklan|vosstanov/i.test(actStr) ? 'color:#047857' : ''));
     return `<tr>
       <td class="au-time">${auEsc(auFmtTime(r.t))}</td>
-      <td><div class="au-who"><b>${auEsc(whoTitle)}</b><span>${auEsc(whoSub)}</span></div></td>
+      <td><div class="au-who"><b>${auEsc(whoTitle)}</b>${whoSub ? `<span>${auEsc(whoSub)}</span>` : ''}</div></td>
       <td><span class="au-cat c-${auEsc(c)}">${auEsc(auCatLabel(c))}</span></td>
       <td class="au-act" style="${actColor}">${auEsc(actStr)}</td>
       <td class="au-det">${auEsc(r.detail || '—')}</td>
@@ -397,12 +389,12 @@ async function auLoad() {
 
 function auSnapStatsLine(s) {
   if (!s) return '—';
-  return `${s.docsFilled || 0}/${s.docsPlates || 0}`;
+  return `${s.docsFilled || 0} sana · ${s.docsPlates || 0} mashina`;
 }
 
 function auVehLine(s) {
   if (!s) return '—';
-  return `${s.vehicles || 0} · ${s.cards || 0} karta`;
+  return `${s.vehicles || 0} ta · ${s.cards || 0} karta`;
 }
 
 async function auLoadSnaps() {
@@ -432,7 +424,7 @@ async function auLoadSnaps() {
       <td class="meta">${auEsc(auSnapStatsLine(s))}</td>
       <td class="meta">${auEsc(auVehLine(s))}</td>
       <td class="num">${auEsc(String(s.stations || 0))}</td>
-      <td>
+      <td class="acts-cell">
         <div class="au-acts">
           <button type="button" class="au-btn-sm is-docs" data-restore="${s.id}" data-scope="docs" title="Faqat hujjat muddatlari">Hujjat</button>
           <button type="button" class="au-btn-sm is-veh" data-restore="${s.id}" data-scope="vehicles" title="Mashina / karta / norma">Mashina</button>
