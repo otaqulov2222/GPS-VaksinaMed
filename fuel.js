@@ -61,7 +61,8 @@ const STATE = {
   vehiclesDirty: false,
   stationsDirty: false,
   firmDirty: false,
-  metaRev: 0
+  metaRev: 0,
+  monthRev: 0
 };
 
 function esc(s) {
@@ -886,7 +887,23 @@ function buildFuelMonthPayload() {
   flushFormToState();
   syncAllCarsDayPrices();
   Object.keys(STATE.cars || {}).forEach(k => syncParamsToMeta(k, STATE.cars[k]));
-  return { month: STATE.month, cars: carsToSave({ skipFlush: true }) };
+  return {
+    month: STATE.month,
+    cars: carsToSave({ skipFlush: true }),
+    baseRev: Number(STATE.monthRev || 0) || 0
+  };
+}
+
+function rememberMonthRev(d, data) {
+  const rev = Number(
+    (d && d.rev) ||
+    (data && data.rev) ||
+    (d && d.data && d.data.rev) ||
+    0
+  );
+  if (rev > 0 || (d && typeof d.rev === 'number')) {
+    STATE.monthRev = rev;
+  }
 }
 
 /** Sahifa yopilganda — serverga keepalive POST + local zaxira */
@@ -933,6 +950,7 @@ async function saveMonth(opts) {
           body: JSON.stringify(payload)
         });
         rememberPersistInfo(d);
+        rememberMonthRev(d);
         // MUHIM: oy saqlash meta (hujjat/norma/karta) ni UMUMAN yozmaydi.
         // Aks holda kunlik saqlash eski meta bilan hujjat/normani qaytarardi.
         Object.keys(STATE.cars || {}).forEach(k => {
@@ -947,7 +965,8 @@ async function saveMonth(opts) {
           ? ' (lokal fayl — DATABASE_URL tekshiring)'
           : (d.durable ? ' · DB' : '');
         const verified = d.verified ? ' ✓' : '';
-        setSaveStatus('Saqlandi ' + (d.savedAt || '') + where + verified, d.durable === false ? 'warn' : 'ok');
+        const staleNote = d.staleSkipped ? ' · birlashtirildi' : '';
+        setSaveStatus('Saqlandi ' + (d.savedAt || '') + where + verified + staleNote, d.durable === false ? 'warn' : 'ok');
         if (STATE.car) {
           // Fokusdagi maydonni qayta yozmaslik — "7," → "7" bo'lib ketmasin
           writeParams({ skipFocused: true });
@@ -1121,6 +1140,7 @@ async function loadAll() {
   }
   const serverCars = (month.data && month.data.cars) || {};
   rememberPersistInfo(month);
+  rememberMonthRev(month, month.data);
   if (STATE.persistDurable === false) {
     setSaveStatus('Diqqat: DB emas — lokal fayl', 'warn');
   } else if (STATE.persistDurable === true) {
@@ -1169,6 +1189,7 @@ async function changeMonth(ym) {
   ]);
   const serverCars = (month.data && month.data.cars) || {};
   rememberPersistInfo(month);
+  rememberMonthRev(month, month.data);
   const local = readLocalMonth(ym);
   const adopted = adoptCars(serverCars);
   const localCars = (local && local.cars) || {};

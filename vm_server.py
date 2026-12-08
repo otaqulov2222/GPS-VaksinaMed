@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m166"
+VM_BUILD = "m167"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -1621,6 +1621,7 @@ class OfficeStore:
         return default if v is None else v
 
     META_SNAPSHOT_LIMIT = 30
+    MONTH_SNAPSHOT_LIMIT = 30
 
     def _snapshot_fuel_meta(self, old_meta):
         """fuel:meta yozilishidan oldin avtomatik zaxira (oxirgi N nusxa)."""
@@ -1645,6 +1646,121 @@ class OfficeStore:
             self.persist.put("fuel:meta:snapshots", hist)
         except Exception as e:
             print("[WARN] fuel:meta snapshot:", e)
+
+    def _month_snap_key(self, month):
+        return "fuel:month:snapshots:" + str(month)
+
+    def _snapshot_fuel_month(self, month, old_month):
+        """fuel:month yozilishidan oldin avtomatik zaxira (oy bo‘yicha oxirgi N)."""
+        if not month or not MONTH_RE.match(str(month)):
+            return
+        if not isinstance(old_month, dict):
+            return
+        cars = old_month.get("cars") if isinstance(old_month.get("cars"), dict) else {}
+        if not cars:
+            return
+        try:
+            key = self._month_snap_key(month)
+            hist = self.persist.get(key)
+            if not isinstance(hist, dict):
+                hist = {"items": []}
+            items = hist.get("items") if isinstance(hist.get("items"), list) else []
+            snap = {
+                "at": iso_now(),
+                "month": month,
+                "rev": int(old_month.get("rev") or 0),
+                "savedAt": str(old_month.get("savedAt") or "")[:40],
+                "cars": cars,
+            }
+            items.insert(0, snap)
+            hist["items"] = items[: self.MONTH_SNAPSHOT_LIMIT]
+            self.persist.put(key, hist)
+        except Exception as e:
+            print("[WARN] fuel:month snapshot:", e)
+
+    def _month_snap_stats(self, snap):
+        cars = snap.get("cars") if isinstance(snap.get("cars"), dict) else {}
+        days_n = 0
+        fill_n = 0
+        for rec in cars.values():
+            if not isinstance(rec, dict):
+                continue
+            days = rec.get("days") if isinstance(rec.get("days"), dict) else {}
+            days_n += len(days)
+            for row in days.values():
+                if not isinstance(row, dict):
+                    continue
+                try:
+                    if float(row.get("km") or 0) > 0 or float(row.get("gasIn") or 0) > 0 or float(row.get("benzinIn") or 0) > 0:
+                        fill_n += 1
+                except (TypeError, ValueError):
+                    pass
+        return {"cars": len(cars), "dayRows": days_n, "filledDays": fill_n}
+
+    def list_fuel_month_snapshots(self, month, limit=30):
+        if not month or not MONTH_RE.match(str(month)):
+            return []
+        hist = self.persist.get(self._month_snap_key(month))
+        if not isinstance(hist, dict):
+            return []
+        items = hist.get("items") if isinstance(hist.get("items"), list) else []
+        out = []
+        lim = max(1, min(int(limit or 30), self.MONTH_SNAPSHOT_LIMIT))
+        for i, snap in enumerate(items[:lim]):
+            if not isinstance(snap, dict):
+                continue
+            st = self._month_snap_stats(snap)
+            out.append({
+                "id": i,
+                "at": str(snap.get("at") or "")[:40],
+                "rev": int(snap.get("rev") or 0),
+                "savedAt": str(snap.get("savedAt") or "")[:40],
+                **st,
+            })
+        return out
+
+    def restore_fuel_month_snapshot(self, month, index):
+        """Tanlangan oy zaxirasini tiklash. Joriy oy avval snapshotga tushadi."""
+        if not month or not MONTH_RE.match(str(month)):
+            return None, "Oy noto'g'ri"
+        try:
+            idx = int(index)
+        except Exception:
+            return None, "Zaxira indeksi noto'g'ri"
+        hist = self.persist.get(self._month_snap_key(month))
+        if not isinstance(hist, dict):
+            return None, "Zaxira topilmadi"
+        items = hist.get("items") if isinstance(hist.get("items"), list) else []
+        if idx < 0 or idx >= len(items):
+            return None, "Zaxira topilmadi"
+        snap = items[idx]
+        if not isinstance(snap, dict):
+            return None, "Zaxira buzilgan"
+        cars = snap.get("cars") if isinstance(snap.get("cars"), dict) else {}
+        if not cars:
+            return None, "Zaxirada mashina yo'q"
+        with self.lock:
+            cur = self.fuel_month(month) or {}
+            try:
+                new_rev = int(cur.get("rev") or 0) + 1
+            except Exception:
+                new_rev = 1
+            payload = {
+                "month": month,
+                "savedAt": iso_now(),
+                "rev": new_rev,
+                "cars": self._dedupe_cars(cars),
+            }
+            self._save("fuel:month:" + month, payload)
+        st = self._month_snap_stats(snap)
+        return {
+            "ok": True,
+            "month": month,
+            "fromAt": str(snap.get("at") or "")[:40],
+            "fromId": idx,
+            "stats": st,
+            "data": payload,
+        }, None
 
     def _meta_snap_stats(self, snap):
         docs = snap.get("docs") if isinstance(snap.get("docs"), dict) else {}
@@ -1755,6 +1871,14 @@ class OfficeStore:
                 old = self.persist.get(key)
                 if isinstance(old, dict) and old:
                     self._snapshot_fuel_meta(old)
+            except Exception:
+                pass
+        elif isinstance(key, str) and key.startswith("fuel:month:") and ":snapshots:" not in key:
+            try:
+                month = key.split("fuel:month:", 1)[1]
+                old = self.persist.get(key)
+                if isinstance(old, dict) and old:
+                    self._snapshot_fuel_month(month, old)
             except Exception:
                 pass
         self.persist.put(key, obj)
@@ -3173,8 +3297,20 @@ class OfficeStore:
             days[day_k] = drow
             car_rec["days"] = days
             cars[car_key] = car_rec
-            cur_month["cars"] = cars
-            self._save("fuel:month:" + month, cur_month)
+            # UI save bilan bir xil lock/rev/snapshot — merge emas (litr aniq qo'shiladi)
+            try:
+                new_rev = int(cur_month.get("rev") or 0) + 1
+            except Exception:
+                new_rev = 1
+            self._save(
+                "fuel:month:" + month,
+                {
+                    "month": month,
+                    "savedAt": iso_now(),
+                    "rev": new_rev,
+                    "cars": self._dedupe_cars(cars),
+                },
+            )
 
             row["fuelApplied"] = {
                 "month": month,
@@ -3215,8 +3351,19 @@ class OfficeStore:
             days[day_k] = drow
             car_rec["days"] = days
             cars[car_key] = car_rec
-            cur_month["cars"] = cars
-            self._save("fuel:month:" + month, cur_month)
+            try:
+                new_rev = int(cur_month.get("rev") or 0) + 1
+            except Exception:
+                new_rev = 1
+            self._save(
+                "fuel:month:" + month,
+                {
+                    "month": month,
+                    "savedAt": iso_now(),
+                    "rev": new_rev,
+                    "cars": self._dedupe_cars(cars),
+                },
+            )
             return True
 
     def sync_all_cheks_to_fuel(self, month=None, min_interval=0):
@@ -4217,11 +4364,27 @@ class OfficeStore:
             if str(r.get("station") or "").strip():
                 s += 1
             return s
+
+        def _keep_fill(out, old_row):
+            """0/bo'sh kelib chek yoki eski litr/km ni o'chirmasin."""
+            for fk in ("gasIn", "benzinIn", "km", "odo", "extra"):
+                try:
+                    nv = float(out.get(fk) or 0)
+                    ov = float(old_row.get(fk) or 0)
+                except (TypeError, ValueError):
+                    continue
+                if nv <= 0 and ov > 0:
+                    out[fk] = ov
+            old_st = str(old_row.get("station") or "").strip()
+            if old_st and not str(out.get("station") or "").strip():
+                out["station"] = old_st
+            return out
+
         # Yangi (b) teng yoki to'liqroq — yangi yutadi (km 4.13 → 77.69, qo'lda tuzatish).
         if row_score(b) >= row_score(a):
             out = dict(a)
             out.update(b)
-            return out
+            return _keep_fill(out, a)
         # Yangi bo'shroq (dublikat/bo'sh paket) — eski saqlanadi, yangi to'ldirilgan maydonlar ustiga
         out = dict(a)
         for fk, fv in b.items():
@@ -4301,13 +4464,37 @@ class OfficeStore:
         return final
 
     def save_fuel_month(self, month, body):
+        with self.lock:
+            return self._save_fuel_month_unlocked(month, body)
+
+    def _save_fuel_month_unlocked(self, month, body):
         if not month or not MONTH_RE.match(str(month)):
             return None, "Oy noto'g'ri"
-        cars_in = (body or {}).get("cars")
+        body = body if isinstance(body, dict) else {}
+        cars_in = body.get("cars")
         if not isinstance(cars_in, dict):
             return None, "Ma'lumot noto'g'ri"
         cur = self.fuel_month(month) or {}
         cars = dict(cur.get("cars") or {}) if isinstance(cur.get("cars"), dict) else {}
+
+        # OCC: eski oyna replaceDays bilan yangi kunlarni o'chirmasin
+        stale = False
+        try:
+            base_rev = body.get("baseRev")
+            if base_rev is None:
+                base_rev = body.get("monthRev")
+            if base_rev is not None:
+                br = int(base_rev)
+                cr = int(cur.get("rev") or 0)
+                if br >= 0 and cr > 0 and br < cr:
+                    stale = True
+                    print(
+                        "[WARN] fuel:month stale rev %s < %s — replaceDays o'chirildi"
+                        % (br, cr)
+                    )
+        except Exception:
+            stale = False
+
         for i, (car, rec) in enumerate(cars_in.items()):
             if i >= 80:
                 break
@@ -4380,9 +4567,11 @@ class OfficeStore:
             old = cars.get(plate) if isinstance(cars.get(plate), dict) else {}
             old_days = old.get("days") if isinstance(old.get("days"), dict) else {}
             replace_days = bool(
-                (body or {}).get("replaceDays")
+                body.get("replaceDays")
                 or rec.get("replaceDays")
             )
+            if stale:
+                replace_days = False
             if replace_days:
                 merged_days = dict(days)
             else:
@@ -4448,7 +4637,16 @@ class OfficeStore:
                         incoming[fld] = ov
             cars[plate] = incoming
         cars = self._dedupe_cars(cars)
-        payload = {"month": month, "savedAt": iso_now(), "cars": cars}
+        try:
+            new_rev = int(cur.get("rev") or 0) + 1
+        except Exception:
+            new_rev = 1
+        payload = {
+            "month": month,
+            "savedAt": iso_now(),
+            "rev": new_rev,
+            "cars": cars,
+        }
         key = "fuel:month:" + month
         try:
             self._save(key, payload)
@@ -4457,7 +4655,9 @@ class OfficeStore:
         check = self._load(key, None)
         if not isinstance(check, dict) or check.get("savedAt") != payload.get("savedAt"):
             return None, "Yozuv tekshiruvi muvaffaqiyatsiz — qayta saqlang"
-        return payload, None
+        out = dict(payload)
+        out["staleSkipped"] = bool(stale)
+        return out, None
 
     def fuel_year(self, year):
         if not year or not YEAR_RE.match(str(year)):
@@ -5272,6 +5472,16 @@ def _record_http_activity(handler, ctx, obj):
             % (
                 body.get("id") if body.get("id") is not None else body.get("index"),
                 ",".join(secs) if isinstance(secs, list) else str(secs),
+                str(body.get("fromAt") or "")[:40],
+            )
+        )[:240]
+    elif path == "/api/office/fuel/month/restore":
+        cat, act = "yoqilgi", "Oy zaxirasidan tiklandi"
+        detail = (
+            "oy=%s · id=%s · %s"
+            % (
+                body.get("month") or "",
+                body.get("id") if body.get("id") is not None else body.get("index"),
                 str(body.get("fromAt") or "")[:40],
             )
         )[:240]
@@ -7029,8 +7239,36 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
                 "ok": True,
                 "month": month,
                 "data": data,
+                "rev": int((data or {}).get("rev") or 0),
                 "durable": bool(STORE.persist_info().get("durable")),
                 "persist": STORE.persist_info().get("kind") or "",
+            })
+            return
+
+        if path == "/api/office/fuel/month/snapshots":
+            sess = self.require_user()
+            if not sess:
+                return
+            if not is_admin_pro(sess):
+                self.send_json({"ok": False, "error": "Faqat Admin Pro ko'ra oladi"}, 403)
+                return
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            month = (q.get("month") or [""])[0].strip()
+            if not month or not MONTH_RE.match(month):
+                self.send_json({"ok": False, "error": "Oy noto'g'ri"}, 400)
+                return
+            rows = OFFICE.list_fuel_month_snapshots(month, limit=30)
+            cur = OFFICE.fuel_month(month) or {}
+            cur_st = OFFICE._month_snap_stats(cur)
+            self.send_json({
+                "ok": True,
+                "month": month,
+                "snapshots": rows,
+                "current": {
+                    "at": str(cur.get("savedAt") or "")[:40],
+                    "rev": int(cur.get("rev") or 0),
+                    **cur_st,
+                },
             })
             return
 
@@ -8027,10 +8265,37 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             self.send_json({
                 "ok": True,
                 "savedAt": payload.get("savedAt"),
+                "rev": int(payload.get("rev") or 0),
+                "staleSkipped": bool(payload.get("staleSkipped")),
                 "durable": bool(STORE.persist_info().get("durable")),
                 "persist": STORE.persist_info().get("kind") or "",
                 "verified": True,
             })
+            return
+
+        if path == "/api/office/fuel/month/restore":
+            sess = self.require_pro()
+            if not sess:
+                return
+            if not is_admin_pro(sess):
+                self.send_json({"ok": False, "error": "Faqat Admin Pro tiklay oladi"}, 403)
+                return
+            month = str(body.get("month") or "").strip()
+            idx = body.get("id")
+            if idx is None:
+                idx = body.get("index")
+            result, err = OFFICE.restore_fuel_month_snapshot(month, idx)
+            if err:
+                self.send_json({"ok": False, "error": err}, 400)
+                return
+            if isinstance(getattr(self, "_audit_ctx", None), dict):
+                self._audit_ctx["body"] = {
+                    **(self._audit_ctx.get("body") if isinstance(self._audit_ctx.get("body"), dict) else {}),
+                    "month": month,
+                    "id": idx,
+                    "fromAt": (result or {}).get("fromAt") or "",
+                }
+            self.send_json({"ok": True, **(result or {})})
             return
 
         if path == "/api/office/journal":

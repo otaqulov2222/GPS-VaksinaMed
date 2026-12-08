@@ -197,7 +197,7 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
 
       <section class="au-card au-restore">
         <div class="au-head">
-          <h2>Zaxiradan tiklash</h2>
+          <h2>Meta zaxira (hujjat / mashina)</h2>
           <button type="button" class="au-btn is-on" id="au-snap-reload">Yangilash</button>
         </div>
         <div class="au-now" id="au-snap-cur">
@@ -208,6 +208,25 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
         </div>
         <div class="au-snap-list" id="au-snap-tb">
           <div class="au-empty">Yuklanmoqda…</div>
+        </div>
+      </section>
+
+      <section class="au-card au-restore">
+        <div class="au-head">
+          <h2>Oy zaxirasi (yoqilg‘i kunlari)</h2>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input type="month" id="au-month-ym" class="au-inp" style="width:auto;min-width:150px" />
+            <button type="button" class="au-btn is-on" id="au-month-reload">Yangilash</button>
+          </div>
+        </div>
+        <div class="au-now" id="au-month-cur">
+          <div class="au-now-item"><i>Mashinalar</i><b>—</b></div>
+          <div class="au-now-item"><i>Kun qatorlari</i><b>—</b></div>
+          <div class="au-now-item"><i>To‘ldirilgan</i><b>—</b></div>
+          <div class="au-now-item"><i>Rev</i><b>—</b></div>
+        </div>
+        <div class="au-snap-list" id="au-month-tb">
+          <div class="au-empty">Oy tanlang…</div>
         </div>
       </section>
 
@@ -491,6 +510,94 @@ async function auRestoreSnap(btn) {
   }
 }
 
+function auMonthNowHtml(cur, when) {
+  const cars = cur.cars != null ? cur.cars : '—';
+  const days = cur.dayRows != null ? cur.dayRows : '—';
+  const fill = cur.filledDays != null ? cur.filledDays : '—';
+  const rev = cur.rev != null ? cur.rev : '—';
+  return `
+    <div class="au-now-item"><i>Mashinalar · ${auEsc(when || '')}</i><b>${auEsc(cars)}</b></div>
+    <div class="au-now-item"><i>Kun qatorlari</i><b>${auEsc(days)}</b></div>
+    <div class="au-now-item"><i>To‘ldirilgan</i><b>${auEsc(fill)}</b></div>
+    <div class="au-now-item"><i>Rev</i><b>${auEsc(rev)}</b></div>`;
+}
+
+function auMonthSnapCard(s) {
+  const when = auFmtTime(s.at || s.savedAt || '');
+  const cars = s.cars != null ? s.cars : 0;
+  const days = s.dayRows != null ? s.dayRows : 0;
+  const fill = s.filledDays != null ? s.filledDays : 0;
+  return `<article class="au-snap">
+    <div class="au-snap-top"><b>#${s.id}</b><span>${auEsc(when)}</span><span>rev ${auEsc(s.rev || 0)}</span></div>
+    <div class="au-stats">
+      <div class="au-stat"><i>Mashinalar</i><b>${cars}</b></div>
+      <div class="au-stat"><i>Kunlar</i><b>${days}</b></div>
+      <div class="au-stat"><i>To‘ldirilgan</i><b>${fill}</b></div>
+    </div>
+    <div class="au-acts">
+      <button type="button" class="au-btn-sm is-all" data-month-restore="${s.id}">Oyni tiklash</button>
+    </div>
+  </article>`;
+}
+
+async function auLoadMonthSnaps() {
+  const tb = document.getElementById('au-month-tb');
+  const curEl = document.getElementById('au-month-cur');
+  const ymEl = document.getElementById('au-month-ym');
+  const ym = (ymEl && ymEl.value) || '';
+  if (!ym) {
+    if (tb) tb.innerHTML = '<div class="au-empty">Oy tanlang…</div>';
+    return;
+  }
+  try {
+    const d = await vmApi('/api/office/fuel/month/snapshots?month=' + encodeURIComponent(ym));
+    const cur = d.current || {};
+    if (curEl) curEl.innerHTML = auMonthNowHtml(cur, cur.at ? auFmtTime(cur.at) : 'hozir');
+    const rows = Array.isArray(d.snapshots) ? d.snapshots : [];
+    if (!tb) return;
+    if (!rows.length) {
+      tb.innerHTML = '<div class="au-empty">Bu oy uchun hali zaxira yo‘q. Boshqaruvda saqlangandan keyin paydo bo‘ladi.</div>';
+      return;
+    }
+    tb.innerHTML = rows.map(auMonthSnapCard).join('');
+    tb.querySelectorAll('[data-month-restore]').forEach((btn) => {
+      btn.addEventListener('click', () => auRestoreMonthSnap(btn));
+    });
+  } catch (e) {
+    if (curEl) {
+      curEl.innerHTML = '<div class="au-now-item" style="grid-column:1/-1"><i>Xato</i><b style="font-size:13px;font-weight:600;color:#b91c1c">' +
+        auEsc((e && e.message) || 'Oy zaxirasi yuklanmadi') + '</b></div>';
+    }
+    if (tb) tb.innerHTML = '<div class="au-empty">' + auEsc((e && e.message) || 'Oy zaxirasi yuklanmadi') + '</div>';
+  }
+}
+
+async function auRestoreMonthSnap(btn) {
+  const id = Number(btn.getAttribute('data-month-restore'));
+  const ymEl = document.getElementById('au-month-ym');
+  const ym = (ymEl && ymEl.value) || '';
+  if (!ym) return;
+  if (!confirm(
+    'OY ZAXIRASIDAN TIKLASH\n\n' +
+    ym + ' oyi · zaxira #' + id + '\n\n' +
+    'Hozirgi oy holati avval zaxiralanadi.\n\nDavom etasizmi?'
+  )) return;
+  const allBtns = document.querySelectorAll('[data-month-restore]');
+  allBtns.forEach((b) => { b.disabled = true; });
+  try {
+    const d = await vmApi('/api/office/fuel/month/restore', {
+      method: 'POST',
+      body: JSON.stringify({ month: ym, id: id })
+    });
+    alert('Oy tiklandi' + (d.fromAt ? ('\nZaxira: ' + auFmtTime(d.fromAt)) : ''));
+    await Promise.all([auLoadMonthSnaps(), auLoad()]);
+  } catch (e) {
+    alert((e && e.message) || 'Tiklash amalga oshmadi');
+  } finally {
+    allBtns.forEach((b) => { b.disabled = false; });
+  }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   const meRes = await vmApi('/api/me').catch(() => null);
   const me = meRes && meRes.user;
@@ -500,13 +607,20 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   window.VM_USER = me;
   if (typeof vmApplyChrome === 'function') vmApplyChrome(me);
-  await Promise.all([auLoad(), auLoadSnaps()]);
+  const ymEl = document.getElementById('au-month-ym');
+  if (ymEl) {
+    const now = new Date();
+    ymEl.value = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  }
+  await Promise.all([auLoad(), auLoadSnaps(), auLoadMonthSnaps()]);
   ['au-q', 'au-who', 'au-cat', 'au-when'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener(id === 'au-q' ? 'input' : 'change', auRender);
   });
   document.getElementById('au-reload')?.addEventListener('click', auLoad);
   document.getElementById('au-snap-reload')?.addEventListener('click', auLoadSnaps);
+  document.getElementById('au-month-reload')?.addEventListener('click', auLoadMonthSnaps);
+  ymEl?.addEventListener('change', auLoadMonthSnaps);
   setInterval(() => { if (!document.hidden) auLoad(); }, 12000);
 });
 </script>
