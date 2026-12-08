@@ -92,11 +92,6 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
 .au-empty { padding: 24px 14px; text-align: center; color: var(--muted); font-size: 13px; }
 
 /* Zaxiradan tiklash — oddiy kartochkalar */
-.au-help {
-  padding: 12px 14px; font-size: 13px; line-height: 1.45; color: #334155;
-  background: #fffbeb; border-bottom: 1px solid #fde68a;
-}
-.au-help strong { color: #92400e; }
 .au-now {
   display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px;
   padding: 12px 14px; border-bottom: 1px solid var(--line); background: #f8fafc;
@@ -186,8 +181,8 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
         <span class="nav-burger-lbl">Menyu</span>
       </label>
       <div class="tb-page">
-        <div class="tb-title">Oxirgi amallar (Audit)</div>
-        <div class="tb-sub">Admin Pro · kim / qaysi bo‘lim / nima o‘zgardi — to‘liq jurnal</div>
+        <div class="tb-title">Oxirgi amallar</div>
+        <div class="tb-sub" hidden></div>
       </div>
       <div class="acts"></div>
     </header>
@@ -204,12 +199,6 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
         <div class="au-head">
           <h2>Zaxiradan tiklash</h2>
           <button type="button" class="au-btn is-on" id="au-snap-reload">Yangilash</button>
-        </div>
-        <div class="au-help">
-          <strong>Bu nima?</strong>
-          Boshqaruvdagi hujjat muddatlari, mashina/karta yoki zapravka nomlari o‘chib ketgan yoki noto‘g‘ri o‘zgarganda —
-          shu yerdan <strong>oldingi saqlangan nusxani</strong> qaytarasiz.
-          Har bir saqlashdan oldin tizim avtomatik zaxira oladi. Tiklashdan oldin joriy holat ham zaxiralanadi (orqaga qaytarish mumkin).
         </div>
         <div class="au-now" id="au-snap-cur">
           <div class="au-now-item"><i>Hujjat sanalari</i><b>—</b></div>
