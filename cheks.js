@@ -815,45 +815,60 @@ const VMCheks = {
   },
 
   placeMapsHref(r) {
-    if (this.hasOfdGps(r)) return 'https://maps.google.com/?q=' + encodeURIComponent(r.ofdLat + ',' + r.ofdLng);
-    const addr = String((r && r.address) || '').trim();
-    if (addr) return 'https://maps.google.com/?q=' + encodeURIComponent(addr);
-    return '';
-  },
-
-  /** OFD dagi kabi — manzil + xarita (3-skrin). */
-  placeBlockHtml(r) {
-    const addr = String((r && r.address) || '').trim();
-    const maps = this.placeMapsHref(r);
-    if (!addr && !this.hasOfdGps(r)) return '';
-    let mapImg = '';
     if (this.hasOfdGps(r)) {
       const lat = Number(r.ofdLat);
       const lng = Number(r.ofdLng);
-      // Yandex static — OFD Soliq xaritasi bilan bir xil ko‘rinish
-      const yandex =
+      // Yandex — Soliq OFD dagi xarita bilan bir xil, lekin TO‘G‘RI nuqta
+      return 'https://yandex.uz/maps/?ll=' + encodeURIComponent(lng + ',' + lat)
+        + '&z=16&pt=' + encodeURIComponent(lng + ',' + lat) + '&l=map';
+    }
+    const addr = String((r && r.address) || '').trim();
+    if (addr) return 'https://yandex.uz/maps/?text=' + encodeURIComponent(addr);
+    return '';
+  },
+
+  /** OFD Soliq dagi kabi interaktiv Yandex xarita — lekin 0.0 emas, haqiqiy GPS. */
+  placeBlockHtml(r, opts) {
+    const addr = String((r && r.address) || '').trim();
+    const maps = this.placeMapsHref(r);
+    if (!addr && !this.hasOfdGps(r)) return '';
+    const top = !!(opts && opts.top);
+    let mapBox = '';
+    if (this.hasOfdGps(r)) {
+      const lat = Number(r.ofdLat);
+      const lng = Number(r.ofdLng);
+      const widget =
+        'https://yandex.uz/map-widget/v1/?ll=' + encodeURIComponent(lng + ',' + lat)
+        + '&z=16&pt=' + encodeURIComponent(lng + ',' + lat) + '&l=map';
+      const staticImg =
         'https://static-maps.yandex.ru/1.x/?lang=uz_UZ'
         + '&ll=' + encodeURIComponent(lng + ',' + lat)
-        + '&size=450,220&z=16&l=map'
+        + '&size=450,240&z=16&l=map'
         + '&pt=' + encodeURIComponent(lng + ',' + lat + ',pm2rdm');
-      const osm =
-        'https://staticmap.openstreetmap.de/staticmap.php?center='
-        + encodeURIComponent(lat + ',' + lng)
-        + '&zoom=16&size=450x220&maptype=mapnik&markers='
-        + encodeURIComponent(lat + ',' + lng + ',red-pushpin');
-      mapImg = `<a class="chek-place-map" href="${this.esc(maps)}" target="_blank" rel="noopener noreferrer" title="Xaritada ochish">
-        <img src="${this.esc(yandex)}" alt="Zapravka xaritasi" width="450" height="220" loading="lazy" decoding="async"
-          onerror="this.onerror=null;this.src='${this.esc(osm)}';">
-      </a>`;
+      mapBox = `<div class="chek-place-map-wrap">
+        <iframe class="chek-place-iframe" title="Zapravka xaritasi" loading="lazy"
+          src="${this.esc(widget)}" width="100%" height="260" allowfullscreen style="border:0"></iframe>
+        <noscript><a class="chek-place-map" href="${this.esc(maps)}" target="_blank" rel="noopener noreferrer">
+          <img src="${this.esc(staticImg)}" alt="Zapravka xaritasi" width="450" height="240">
+        </a></noscript>
+      </div>
+      <div class="chek-place-actions">
+        <a class="chek-place-open" href="${this.esc(maps)}" target="_blank" rel="noopener noreferrer">Yandex xaritada ochish</a>
+        <a class="chek-place-open" href="https://maps.google.com/?q=${encodeURIComponent(lat + ',' + lng)}" target="_blank" rel="noopener noreferrer">Google Maps</a>
+      </div>`;
     } else if (maps) {
-      mapImg = `<a class="chek-place-map chek-place-map-link" href="${this.esc(maps)}" target="_blank" rel="noopener noreferrer">📍 Manzilni xaritada ko‘rish</a>`;
+      mapBox = `<a class="chek-place-map chek-place-map-link" href="${this.esc(maps)}" target="_blank" rel="noopener noreferrer">📍 Manzilni xaritada ko‘rish</a>`;
     }
     const gpsLine = this.hasOfdGps(r)
       ? `<div class="chek-place-gps">${this.esc(Number(r.ofdLat).toFixed(5) + ', ' + Number(r.ofdLng).toFixed(5))}</div>`
       : '';
-    return `<div class="chek-place">
+    const note = top
+      ? `<div class="chek-place-note">Soliq OFD xaritasi ba’zan bo‘sh (GPS 0.0). Bu yerda to‘g‘ri joylashuv.</div>`
+      : '';
+    return `<div class="chek-place${top ? ' is-top' : ''}">
+      ${note}
       ${addr ? `<div class="chek-place-addr">${maps ? `<a href="${this.esc(maps)}" target="_blank" rel="noopener noreferrer">${this.esc(addr)}</a>` : this.esc(addr)}</div>` : ''}
-      ${mapImg}
+      ${mapBox}
       ${gpsLine}
     </div>`;
   },
@@ -1536,18 +1551,20 @@ const VMCheks = {
 
     const ofdLink = this.ofdLinkOf(r);
     const qrId = String(r.id || r.fiscalSign || r.receiptNo || '').slice(0, 40);
+    const maps = this.placeMapsHref(r);
+    const placeTop = this.placeBlockHtml(r, { top: true });
     const qr = ofdLink
       ? `<div class="chek-p-qrbox">
           <img class="chek-ofd-qr" alt="OFD QR" width="168" height="168"
             src="/api/office/cheks/qr?s=5&amp;id=${encodeURIComponent(qrId)}&amp;data=${encodeURIComponent(ofdLink)}"
             loading="lazy" decoding="async">
-          <small>Shu chekning OFD QR</small>
+          <small>Shu chekning OFD QR (fiskal tekshiruv)</small>
           <a class="chek-ofd-link" href="${this.esc(ofdLink)}" target="_blank" rel="noopener noreferrer">${this.esc(ofdLink.length > 64 ? (ofdLink.slice(0, 56) + '…') : ofdLink)}</a>
+          <div class="chek-ofd-map-warn">Soliq sahifasidagi xarita ba’zan bo‘sh (GPS 0.0). To‘g‘ri joylashuv — yuqoridagi xarita.</div>
+          ${maps ? `<a class="chek-place-open" href="${this.esc(maps)}" target="_blank" rel="noopener noreferrer">To‘g‘ri xaritani ochish</a>` : ''}
         </div>`
       : '';
     const confirmed = r.ofdOk || (r.amount != null && r.amount !== '');
-    const place = this.placeBlockHtml(r);
-    const maps = this.placeMapsHref(r);
     return `
       <div class="chek-uz">
         <div class="chek-uz-brand">${this.esc(r.cardType || r.payMethod || 'UZCARD')}</div>
@@ -1560,6 +1577,7 @@ const VMCheks = {
       </div>
       ${merchant ? `<div class="chek-p-title">${this.esc(merchant)}</div>` : ''}
       ${r.address ? `<div class="chek-p-addr">${maps ? `<a href="${this.esc(maps)}" target="_blank" rel="noopener noreferrer">${this.esc(r.address)}</a>` : this.esc(r.address)}</div>` : ''}
+      ${placeTop}
       <div class="chek-p-flag">SOTUV CHEKI</div>
       <hr class="chek-p-line">
       ${items || '<div class="chek-p-sub">Mahsulot qatori OFD dan kutilmoqda</div>'}
@@ -1580,7 +1598,6 @@ const VMCheks = {
       ${fleetMask ? `<div class="chek-p-row"><span>Park kartasi</span><b>${this.esc(fleetMask)}</b></div>` : ''}
       ${cardAlertHtml}
       ${this.hasOfdGps(r) ? `<div class="chek-p-row"><span>Zapravka GPS</span><b><a href="${this.esc(maps)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1;text-decoration:underline">${this.esc(Number(r.ofdLat).toFixed(5) + ', ' + Number(r.ofdLng).toFixed(5))}</a></b></div>` : ''}
-      ${place}
       <div class="chek-pill ${kind}" style="margin:12px auto 0;">${this.esc(this.ofdLabel(r))}</div>
       ${qr}
       ${warn}${saved}${manual}`;
