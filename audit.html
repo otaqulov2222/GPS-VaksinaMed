@@ -89,6 +89,20 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
 .au-det { color: #475569; max-width: 360px; overflow-wrap: anywhere; }
 .au-ip { font-family: var(--mono); font-size: 11.5px; color: var(--muted); white-space: nowrap; }
 .au-empty { padding: 32px 16px; text-align: center; color: var(--muted); font-size: 13px; }
+.au-restore { margin-bottom: 14px; }
+.au-restore .au-head h2 small { font-weight: 500; color: var(--muted); font-size: 12px; margin-left: 8px; }
+.au-snap-note { padding: 10px 16px; font-size: 12.5px; color: #475569; border-bottom: 1px solid var(--line); background: #fffbeb; }
+.au-snap-cur { padding: 10px 16px; font-size: 12.5px; color: #334155; border-bottom: 1px solid var(--line); background: #f8fafc; }
+.au-btn-sm {
+  height: 30px; padding: 0 10px; border-radius: 8px; border: 1px solid #cbd5e1;
+  background: #fff; color: var(--ink); font: 600 11.5px/1 var(--sans); cursor: pointer; margin: 2px;
+}
+.au-btn-sm:hover { border-color: var(--accent); color: var(--accent); }
+.au-btn-sm.is-docs { border-color: #f59e0b; color: #b45309; }
+.au-btn-sm.is-docs:hover { background: #fffbeb; }
+.au-btn-sm.is-all { border-color: #059669; color: #047857; }
+.au-btn-sm.is-all:hover { background: #ecfdf5; }
+.au-btn-sm:disabled { opacity: .5; cursor: wait; }
 @media (max-width: 900px) {
   .au-kpis { grid-template-columns: 1fr 1fr; }
   .au-inp { min-width: 160px; flex: 1; }
@@ -141,6 +155,35 @@ body.app-body { font-family: var(--sans); background: var(--bg); color: var(--in
         <div class="au-kpi is-warn"><i>Faol foydalanuvchilar</i><b id="k-users">—</b><s>oxirgi jurnal bo‘yicha</s></div>
         <div class="au-kpi is-bad"><i>O‘chirish / Tahrir</i><b id="k-edits">—</b><s>muhim o‘zgarishlar</s></div>
       </div>
+
+      <section class="au-card au-restore">
+        <div class="au-head">
+          <h2>Vosstanovleniya <small>avtomatik zaxiradan tiklash</small></h2>
+          <button type="button" class="au-btn is-on" id="au-snap-reload">Zaxiralarni yangilash</button>
+        </div>
+        <div class="au-snap-note">
+          Har bir saqlashdan oldin tizim Boshqaruv holatini (hujjat / mashina-karta / zapravka) zaxiralaydi.
+          Yo‘qolgan yoki noto‘g‘ri o‘zgargan ma’lumotni shu yerdan qaytarishingiz mumkin. Tiklashdan oldin joriy holat ham zaxiralanadi.
+        </div>
+        <div class="au-snap-cur" id="au-snap-cur">Joriy holat yuklanmoqda…</div>
+        <div class="au-table-wrap">
+          <table class="au-table">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Zaxira vaqti</th>
+                <th>Hujjat</th>
+                <th>Mashina / karta</th>
+                <th>Zapravka</th>
+                <th>Tiklash</th>
+              </tr>
+            </thead>
+            <tbody id="au-snap-tb">
+              <tr><td colspan="6" class="au-empty">Yuklanmoqda…</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
 
       <section class="au-card">
         <div class="au-head">
@@ -294,7 +337,7 @@ async function auLoad() {
     AU_ROWS.forEach((r) => {
       if (String(r.t || '').startsWith(today)) todayCnt++;
       if (r.who) usersSet.add(String(r.who));
-      if (/o'chir|tahrir|saqlandi|belgilandi|tiklandi/i.test(String(r.act || ''))) editCnt++;
+      if (/o'chir|tahrir|saqlandi|belgilandi|tiklandi|vosstanov/i.test(String(r.act || ''))) editCnt++;
     });
     document.getElementById('k-total').textContent = String(AU_ROWS.length);
     document.getElementById('k-today').textContent = String(todayCnt);
@@ -315,6 +358,87 @@ async function auLoad() {
   }
 }
 
+function auSnapStatsLine(s) {
+  if (!s) return '—';
+  return `${s.docsFilled || 0} sana / ${s.docsPlates || 0} mashina`;
+}
+
+function auVehLine(s) {
+  if (!s) return '—';
+  return `${s.vehicles || 0} ta · karta ${s.cards || 0}`;
+}
+
+async function auLoadSnaps() {
+  const tb = document.getElementById('au-snap-tb');
+  const curEl = document.getElementById('au-snap-cur');
+  try {
+    const d = await vmApi('/api/office/fuel/meta/snapshots');
+    const cur = d.current || {};
+    if (curEl) {
+      curEl.textContent = `Hozirgi holat · rev ${cur.rev || 0}` +
+        (cur.at ? ` · ${auFmtTime(cur.at)}` : '') +
+        ` · hujjat: ${auSnapStatsLine(cur)} · mashina: ${auVehLine(cur)} · zapravka: ${cur.stations || 0}`;
+    }
+    const rows = Array.isArray(d.snapshots) ? d.snapshots : [];
+    if (!tb) return;
+    if (!rows.length) {
+      tb.innerHTML = '<tr><td colspan="6" class="au-empty">Hali zaxira yo‘q — biror saqlashdan keyin paydo bo‘ladi</td></tr>';
+      return;
+    }
+    tb.innerHTML = rows.map((s) => `<tr data-snap="${s.id}">
+      <td class="au-time">#${s.id}</td>
+      <td class="au-time">${auEsc(auFmtTime(s.at))}</td>
+      <td>${auEsc(auSnapStatsLine(s))}</td>
+      <td>${auEsc(auVehLine(s))}</td>
+      <td>${auEsc(String(s.stations || 0))}</td>
+      <td>
+        <button type="button" class="au-btn-sm is-docs" data-restore="${s.id}" data-scope="docs">Hujjatni tiklash</button>
+        <button type="button" class="au-btn-sm" data-restore="${s.id}" data-scope="vehicles">Mashina/kartani tiklash</button>
+        <button type="button" class="au-btn-sm is-all" data-restore="${s.id}" data-scope="all">Hammasini tiklash</button>
+      </td>
+    </tr>`).join('');
+    tb.querySelectorAll('[data-restore]').forEach((btn) => {
+      btn.addEventListener('click', () => auRestoreSnap(btn));
+    });
+  } catch (e) {
+    if (curEl) curEl.textContent = (e && e.message) || 'Zaxira yuklanmadi';
+    if (tb) tb.innerHTML = `<tr><td colspan="6" class="au-empty">${auEsc((e && e.message) || 'Zaxira yuklanmadi')}</td></tr>`;
+  }
+}
+
+async function auRestoreSnap(btn) {
+  const id = Number(btn.getAttribute('data-restore'));
+  const scope = String(btn.getAttribute('data-scope') || 'all');
+  const labels = {
+    docs: 'faqat HUJJAT muddatlarini',
+    vehicles: 'faqat MASHINA / KARTA / NORMA ni',
+    all: 'BUTUN Boshqaruv meta holatini (hujjat+mashina+zapravka+firma)'
+  };
+  const label = labels[scope] || scope;
+  if (!confirm(
+    'VOSSTANOVLENIYA\n\n' +
+    'Zaxira #' + id + ' dan ' + label + ' tiklaysizmi?\n\n' +
+    'Joriy holat avval avtomatik zaxiralanadi (orqaga qaytarish mumkin).\n' +
+    'Davom etasizmi?'
+  )) return;
+  const allBtns = document.querySelectorAll('[data-restore]');
+  allBtns.forEach((b) => { b.disabled = true; });
+  try {
+    const body = { id: id, scope: scope };
+    const d = await vmApi('/api/office/fuel/meta/restore', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    });
+    const restored = (d.restored || []).join(', ') || scope;
+    alert('Tiklandi: ' + restored + (d.fromAt ? ('\nZaxira: ' + auFmtTime(d.fromAt)) : ''));
+    await Promise.all([auLoadSnaps(), auLoad()]);
+  } catch (e) {
+    alert((e && e.message) || 'Tiklash amalga oshmadi');
+  } finally {
+    allBtns.forEach((b) => { b.disabled = false; });
+  }
+}
+
 document.addEventListener('DOMContentLoaded', async () => {
   const meRes = await vmApi('/api/me').catch(() => null);
   const me = meRes && meRes.user;
@@ -324,12 +448,13 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
   window.VM_USER = me;
   if (typeof vmApplyChrome === 'function') vmApplyChrome(me);
-  await auLoad();
+  await Promise.all([auLoad(), auLoadSnaps()]);
   ['au-q', 'au-who', 'au-cat', 'au-when'].forEach((id) => {
     const el = document.getElementById(id);
     if (el) el.addEventListener(id === 'au-q' ? 'input' : 'change', auRender);
   });
   document.getElementById('au-reload')?.addEventListener('click', auLoad);
+  document.getElementById('au-snap-reload')?.addEventListener('click', auLoadSnaps);
   setInterval(() => { if (!document.hidden) auLoad(); }, 12000);
 });
 </script>

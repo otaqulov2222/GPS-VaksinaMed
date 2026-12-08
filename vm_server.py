@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m160"
+VM_BUILD = "m161"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -1601,8 +1601,10 @@ class OfficeStore:
         v = self.persist.get(key)
         return default if v is None else v
 
+    META_SNAPSHOT_LIMIT = 30
+
     def _snapshot_fuel_meta(self, old_meta):
-        """fuel:meta yozilishidan oldin avtomatik zaxira (oxirgi 12 nusxa)."""
+        """fuel:meta yozilishidan oldin avtomatik zaxira (oxirgi N nusxa)."""
         if not isinstance(old_meta, dict) or not old_meta:
             return
         try:
@@ -1617,12 +1619,116 @@ class OfficeStore:
                 "docs": old_meta.get("docs") if isinstance(old_meta.get("docs"), dict) else {},
                 "stations": old_meta.get("stations") if isinstance(old_meta.get("stations"), list) else [],
                 "firm": old_meta.get("firm") if isinstance(old_meta.get("firm"), dict) else {},
+                "rev": int(old_meta.get("rev") or 0),
             }
             items.insert(0, snap)
-            hist["items"] = items[:12]
+            hist["items"] = items[: self.META_SNAPSHOT_LIMIT]
             self.persist.put("fuel:meta:snapshots", hist)
         except Exception as e:
             print("[WARN] fuel:meta snapshot:", e)
+
+    def _meta_snap_stats(self, snap):
+        docs = snap.get("docs") if isinstance(snap.get("docs"), dict) else {}
+        vehicles = snap.get("vehicles") if isinstance(snap.get("vehicles"), dict) else {}
+        stations = snap.get("stations") if isinstance(snap.get("stations"), list) else []
+        filled = 0
+        cards = 0
+        for rec in docs.values():
+            if not isinstance(rec, dict):
+                continue
+            for key in ("insurance", "tech", "ads", "cylinder"):
+                block = rec.get(key) if isinstance(rec.get(key), dict) else {}
+                if str((block or {}).get("due") or "").strip():
+                    filled += 1
+        for rec in vehicles.values():
+            if isinstance(rec, dict) and str(rec.get("card") or "").strip():
+                cards += 1
+        return {
+            "vehicles": len(vehicles),
+            "cards": cards,
+            "docsPlates": len(docs),
+            "docsFilled": filled,
+            "stations": len(stations),
+        }
+
+    def list_fuel_meta_snapshots(self, limit=30):
+        hist = self.persist.get("fuel:meta:snapshots")
+        if not isinstance(hist, dict):
+            return []
+        items = hist.get("items") if isinstance(hist.get("items"), list) else []
+        out = []
+        lim = max(1, min(int(limit or 30), self.META_SNAPSHOT_LIMIT))
+        for i, snap in enumerate(items[:lim]):
+            if not isinstance(snap, dict):
+                continue
+            st = self._meta_snap_stats(snap)
+            out.append({
+                "id": i,
+                "at": str(snap.get("at") or "")[:40],
+                "rev": int(snap.get("rev") or 0),
+                **st,
+            })
+        return out
+
+    def restore_fuel_meta_snapshot(self, index, sections=None):
+        """Tanlangan zaxiradan meta bo‘limlarini tiklash. Joriy holat avval snapshotga tushadi."""
+        try:
+            idx = int(index)
+        except Exception:
+            return None, "Zaxira indeksi noto'g'ri"
+        hist = self.persist.get("fuel:meta:snapshots")
+        if not isinstance(hist, dict):
+            return None, "Zaxira topilmadi"
+        items = hist.get("items") if isinstance(hist.get("items"), list) else []
+        if idx < 0 or idx >= len(items):
+            return None, "Zaxira topilmadi"
+        snap = items[idx]
+        if not isinstance(snap, dict):
+            return None, "Zaxira buzilgan"
+        allowed = {"docs", "vehicles", "stations", "firm"}
+        if sections is None:
+            want = set(allowed)
+        elif isinstance(sections, str):
+            want = {sections.strip().lower()} & allowed
+        else:
+            want = {str(s).strip().lower() for s in (sections or [])} & allowed
+        if not want:
+            return None, "Bo'lim tanlanmagan"
+
+        cur = self.fuel_meta()
+        if not isinstance(cur, dict):
+            cur = {}
+        restored = []
+        if "docs" in want:
+            cur["docs"] = snap.get("docs") if isinstance(snap.get("docs"), dict) else {}
+            restored.append("docs")
+        if "vehicles" in want:
+            cur["vehicles"] = snap.get("vehicles") if isinstance(snap.get("vehicles"), dict) else {}
+            restored.append("vehicles")
+        if "stations" in want:
+            cur["stations"] = snap.get("stations") if isinstance(snap.get("stations"), list) else []
+            restored.append("stations")
+        if "firm" in want:
+            cur["firm"] = snap.get("firm") if isinstance(snap.get("firm"), dict) else cur.get("firm") or {}
+            restored.append("firm")
+        try:
+            cur["rev"] = int(cur.get("rev") or 0) + 1
+        except Exception:
+            cur["rev"] = 1
+        cur["updatedAt"] = iso_now()
+        # _save joriy holatni avval zaxiralaydi
+        self._save("fuel:meta", cur)
+        self._fuel_meta_cache = None
+        self._fuel_meta_at = 0.0
+        st = self._meta_snap_stats(snap)
+        return {
+            "ok": True,
+            "restored": restored,
+            "fromAt": str(snap.get("at") or "")[:40],
+            "fromId": idx,
+            "stats": st,
+            "meta": cur,
+        }, None
 
     def _save(self, key, obj):
         if key == "fuel:meta":
@@ -5110,6 +5216,24 @@ def _record_http_activity(handler, ctx, obj):
         detail = " · ".join(bits)[:240]
     elif path == "/api/office/fuel/restore":
         cat, act = "yoqilgi", "Zaxira nusxadan tiklandi"
+    elif path == "/api/office/fuel/meta/restore":
+        secs = body.get("sections") or []
+        if isinstance(secs, str):
+            secs = [secs]
+        cat = "tizim"
+        if secs == ["docs"] or secs == "docs":
+            cat = "hujjat"
+        elif "vehicles" in (secs if isinstance(secs, list) else []):
+            cat = "yoqilgi"
+        act = "Zaxiradan tiklandi (vosstanovleniya)"
+        detail = (
+            "id=%s · %s · %s"
+            % (
+                body.get("id") if body.get("id") is not None else body.get("index"),
+                ",".join(secs) if isinstance(secs, list) else str(secs),
+                str(body.get("fromAt") or "")[:40],
+            )
+        )[:240]
     elif path == "/api/office/fuel/import":
         cat, act = "yoqilgi", "Excel dan import qilindi"
         detail = str(body.get("month") or "")
@@ -6726,6 +6850,27 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             self.send_json({"ok": True, "meta": OFFICE.fuel_meta()})
             return
 
+        if path == "/api/office/fuel/meta/snapshots":
+            sess = self.require_user()
+            if not sess:
+                return
+            if not is_admin_pro(sess):
+                self.send_json({"ok": False, "error": "Faqat Admin Pro ko'ra oladi"}, 403)
+                return
+            rows = OFFICE.list_fuel_meta_snapshots(limit=30)
+            cur = OFFICE.fuel_meta() or {}
+            cur_st = OFFICE._meta_snap_stats(cur)
+            self.send_json({
+                "ok": True,
+                "snapshots": rows,
+                "current": {
+                    "at": str(cur.get("updatedAt") or "")[:40],
+                    "rev": int(cur.get("rev") or 0),
+                    **cur_st,
+                },
+            })
+            return
+
         if path == "/api/office/cheks":
             sess = self.require_ops_read()
             if not sess:
@@ -7627,6 +7772,43 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             if extra and isinstance(getattr(self, "_audit_ctx", None), dict):
                 self._audit_ctx["detail_extra"] = extra
             self.send_json({"ok": True, "meta": meta})
+            return
+
+        if path == "/api/office/fuel/meta/restore":
+            sess = self.require_pro()
+            if not sess:
+                return
+            if not is_admin_pro(sess):
+                self.send_json({"ok": False, "error": "Faqat Admin Pro tiklay oladi"}, 403)
+                return
+            idx = body.get("id")
+            if idx is None:
+                idx = body.get("index")
+            sections = body.get("sections")
+            if not sections:
+                scope = str(body.get("scope") or "all").strip().lower()
+                if scope in ("docs", "hujjat"):
+                    sections = ["docs"]
+                elif scope in ("vehicles", "cars", "mashina"):
+                    sections = ["vehicles"]
+                elif scope in ("stations",):
+                    sections = ["stations"]
+                elif scope in ("firm",):
+                    sections = ["firm"]
+                else:
+                    sections = ["docs", "vehicles", "stations", "firm"]
+            result, err = OFFICE.restore_fuel_meta_snapshot(idx, sections)
+            if err:
+                self.send_json({"ok": False, "error": err}, 400)
+                return
+            if isinstance(getattr(self, "_audit_ctx", None), dict):
+                self._audit_ctx["body"] = {
+                    **(self._audit_ctx.get("body") if isinstance(self._audit_ctx.get("body"), dict) else {}),
+                    "id": idx,
+                    "sections": result.get("restored") if isinstance(result, dict) else sections,
+                    "fromAt": (result or {}).get("fromAt") or "",
+                }
+            self.send_json({"ok": True, **(result or {})})
             return
 
         if path == "/api/office/cheks/scan":
