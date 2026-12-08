@@ -1523,7 +1523,7 @@ const VMCheks = {
       <div class="chek-p-row"><span>Mashina</span><b>${this.esc(r.plate || '')}</b></div>
       <div class="chek-p-row"><span>Haydovchi</span><b>${this.esc(d.shortName || d.fullName || '—')}</b></div>
       <div class="chek-p-row"><span>STIR</span><b>${this.esc(r.inn || '—')}</b></div>
-      ${r.address ? `<div class="chek-p-row"><span>Manzil</span><b>${this.esc(r.address)}</b></div>` : ''}
+      ${r.address ? `<div class="chek-p-row"><span>Manzil</span><b><a href="https://maps.google.com/?q=${encodeURIComponent(r.address)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1;text-decoration:underline">${this.esc(r.address)}</a></b></div>` : ''}
       <div class="chek-p-row"><span>Terminal</span><b>${this.esc(r.terminalId || '—')}</b></div>
       ${r.kkmName ? `<div class="chek-p-row"><span>KKM</span><b>${this.esc(r.kkmName)}</b></div>` : ''}
       <div class="chek-p-row"><span>Chek №</span><b>${this.esc(r.receiptNo || '—')}</b></div>
@@ -1531,7 +1531,7 @@ const VMCheks = {
       <div class="chek-p-row${cardRowClass}"><span>Karta (chek)</span><b>${this.esc(cardValStr)}</b></div>
       ${fleetMask ? `<div class="chek-p-row"><span>Park kartasi</span><b>${this.esc(fleetMask)}</b></div>` : ''}
       ${cardAlertHtml}
-      ${this.hasOfdGps(r) ? `<div class="chek-p-row"><span>Zapravka GPS</span><b><a href="https://maps.google.com/?q=${encodeURIComponent(r.ofdLat + ',' + r.ofdLng)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1;text-decoration:underline">${this.esc(Number(r.ofdLat).toFixed(5) + ', ' + Number(r.ofdLng).toFixed(5))}</a></b></div>` : (r.address ? `<div class="chek-p-row"><span>Zapravka GPS</span><b style="color:#92400e">Manzil bor · GPS aniqlanmoqda</b></div>` : '')}
+      ${this.hasOfdGps(r) ? `<div class="chek-p-row"><span>Zapravka GPS</span><b><a href="https://maps.google.com/?q=${encodeURIComponent(r.ofdLat + ',' + r.ofdLng)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1;text-decoration:underline">${this.esc(Number(r.ofdLat).toFixed(5) + ', ' + Number(r.ofdLng).toFixed(5))}</a></b></div>` : (r.address ? `<div class="chek-p-row"><span>Zapravka GPS</span><b><a href="https://maps.google.com/?q=${encodeURIComponent(r.address)}" target="_blank" rel="noopener noreferrer" style="color:#92400e;text-decoration:underline">Manzil xaritada ochish</a></b></div>` : '')}
       <div class="chek-pill ${kind}" style="margin:12px auto 0;">${this.esc(this.ofdLabel(r))}</div>
       ${qr}
       ${warn}${saved}${manual}`;

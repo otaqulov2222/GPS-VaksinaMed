@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m171"
+VM_BUILD = "m172"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -3031,8 +3031,8 @@ class OfficeStore:
                 row.pop("ofdGpsSource", None)
             if row.get("address") and not chekmod.valid_ofd_coords(row.get("ofdLat"), row.get("ofdLng")):
                 try:
-                    src = ofd if ofd.get("address") else {"address": row.get("address")}
-                    chekmod.fill_ofd_gps_from_address(src)
+                    src = {"address": row.get("address") or ofd.get("address") or ""}
+                    chekmod.fill_ofd_gps_from_address(src, force=True)
                     if chekmod.valid_ofd_coords(src.get("ofdLat"), src.get("ofdLng")):
                         row["ofdLat"] = src.get("ofdLat")
                         row["ofdLng"] = src.get("ofdLng")

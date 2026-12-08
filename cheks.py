@@ -33,8 +33,10 @@ FLEET_TERMINAL_SEEDS = (
 # OFD ko‘pincha latitude/longitude = "0.0" beradi (KKM GPS yo‘q).
 # Soliq sahifasi xarita uchun manzildan geocode qiladi — biz ham shunday.
 _GEO_CACHE = {}
+_GEO_FAIL_AT = {}
 _GEO_LOCK = None
 _GEO_LAST_TS = 0.0
+_GEO_FAIL_TTL = 120.0  # muvaffaqiyatsiz natijani 2 daqiqa ushlab turamiz (abadiy emas!)
 
 
 def _geo_lock():
@@ -61,7 +63,7 @@ def valid_ofd_coords(lat, lng):
 
 
 def ofd_address_query_variants(address):
-    """Nominatim uchun manzil variantlari (to‘liq → soddalashtirilgan)."""
+    """Geocode uchun manzil variantlari — avval qisqa/aniq (ko‘cha), keyin to‘liq."""
     addr = str(address or "").strip()
     if len(addr) < 6:
         return []
@@ -77,16 +79,6 @@ def ofd_address_query_variants(address):
         seen.add(key)
         out.append(q)
 
-    add(addr)
-    no_house = re.sub(
-        r",?\s*\d+\s*[A-Za-zА-Яа-яЁёЎўҚқҒғҲҳ]?\s*-?\s*(uy|уй|дом|h)\s*$",
-        "",
-        addr,
-        flags=re.I,
-    )
-    add(no_house)
-    no_mfy = re.sub(r",?\s*[^,]*\bMFY\b[^,]*", "", no_house or addr, flags=re.I)
-    add(no_mfy)
     parts = [p.strip() for p in re.split(r"[,;]", addr) if p.strip()]
     street = next(
         (p for p in parts if re.search(r"k[ou]['`ʻ’]?ch|улиц|street|str\b|ko['`]?cha", p, re.I)),
@@ -96,18 +88,32 @@ def ofd_address_query_variants(address):
     city = next((p for p in parts if re.search(r"shahar|город|toshkent|tashkent|samarqand|samarkand", p, re.I)), "")
     if not city and re.search(r"toshkent|tashkent", addr, re.I):
         city = "Toshkent"
-    # Avval ko‘cha (aniqroq), keyin tuman — aks holda faqat Bektemir markazi chiqadi
-    if street and (district or city):
-        add(", ".join([x for x in (street, district, city) if x]))
+    street_core = ""
+    if street:
         street_core = re.sub(r"\s*k[ou]['`ʻ’]?chasi\s*", "", street, flags=re.I).strip()
         street_core = re.sub(r"\s*улица\s*", "", street_core, flags=re.I).strip()
-        if street_core:
-            add(", ".join([x for x in (street_core, district, city or "Toshkent") if x]))
-            add(", ".join([x for x in (street_core + " улица", district, city or "Toshkent") if x]))
-            # Qisqa: "Oltintopgan, Bektemir, Toshkent"
-            dist_short = re.sub(r"\s*tumani\s*", "", district or "", flags=re.I).strip() or district
-            city_short = re.sub(r"\s*shahri\s*", "", city or "Toshkent", flags=re.I).strip() or "Toshkent"
-            add(", ".join([street_core, dist_short, city_short]))
+    dist_short = re.sub(r"\s*tumani\s*", "", district or "", flags=re.I).strip() or district
+    city_short = re.sub(r"\s*shahri\s*", "", city or "Toshkent", flags=re.I).strip() or "Toshkent"
+
+    # 1) Eng yaxshi qisqa so‘rovlar birinchi (tez va aniq)
+    if street_core and dist_short:
+        add(", ".join([street_core, dist_short, city_short]))
+        add(" ".join([street_core, dist_short, city_short]))
+    if street_core:
+        add(", ".join([x for x in (street_core + " улица", dist_short, city_short) if x]))
+    if street and (district or city):
+        add(", ".join([x for x in (street, district, city) if x]))
+
+    no_house = re.sub(
+        r",?\s*\d+\s*[A-Za-zА-Яа-яЁёЎўҚқҒғҲҳ]?\s*-?\s*(uy|уй|дом|h)\s*$",
+        "",
+        addr,
+        flags=re.I,
+    )
+    no_mfy = re.sub(r",?\s*[^,]*\bMFY\b[^,]*", "", no_house or addr, flags=re.I)
+    add(no_mfy)
+    add(no_house)
+    add(addr)
     keep = [
         p
         for p in parts
@@ -119,65 +125,127 @@ def ofd_address_query_variants(address):
         add(", ".join(keep[:2]))
     if district and city:
         add(", ".join([district, city]))
+        add(", ".join([dist_short, city_short]))
     return out
 
 
-def geocode_address_uz(address, timeout=6):
-    """OFD manzilidan lat/lng (Nominatim). Natija cache qilinadi."""
+def _geo_http_json(url, timeout=5):
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "VaksinaMed-GPS/1.0 (https://vaksinamedgps.uz; ofd station geocode)",
+            "Accept": "application/json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_ctx()) as resp:
+        return json.loads(resp.read().decode("utf-8", "replace") or "null")
+
+
+def _geocode_nominatim(q, timeout=5):
+    params = urllib.parse.urlencode(
+        {
+            "format": "jsonv2",
+            "q": q,
+            "countrycodes": "uz",
+            "accept-language": "uz,ru,en",
+            "limit": "1",
+        }
+    )
+    rows = _geo_http_json(
+        "https://nominatim.openstreetmap.org/search?" + params,
+        timeout=timeout,
+    )
+    if not isinstance(rows, list) or not rows:
+        return None, None
+    try:
+        lat_f = float(rows[0].get("lat"))
+        lng_f = float(rows[0].get("lon"))
+    except (TypeError, ValueError, AttributeError):
+        return None, None
+    if valid_ofd_coords(lat_f, lng_f):
+        return round(lat_f, 6), round(lng_f, 6)
+    return None, None
+
+
+def _geocode_photon(q, timeout=5):
+    """Nominatim bloklansa — Photon (Komoot) zaxira."""
+    params = urllib.parse.urlencode({"q": q, "limit": "3", "lang": "en"})
+    data = _geo_http_json("https://photon.komoot.io/api/?" + params, timeout=timeout)
+    feats = data.get("features") if isinstance(data, dict) else None
+    if not isinstance(feats, list):
+        return None, None
+    for ft in feats:
+        props = ft.get("properties") if isinstance(ft, dict) else {}
+        geom = ft.get("geometry") if isinstance(ft, dict) else {}
+        coords = geom.get("coordinates") if isinstance(geom, dict) else None
+        if not isinstance(coords, (list, tuple)) or len(coords) < 2:
+            continue
+        # Photon: [lng, lat]
+        lng_f, lat_f = float(coords[0]), float(coords[1])
+        country = str((props or {}).get("country") or (props or {}).get("countrycode") or "").lower()
+        if country and country not in ("uzbekistan", "uz", "oʻzbekiston", "ozbekiston"):
+            # Ba'zi natijalarda country yo‘q — UZ bbox yetarli
+            if not valid_ofd_coords(lat_f, lng_f):
+                continue
+        if valid_ofd_coords(lat_f, lng_f):
+            return round(lat_f, 6), round(lng_f, 6)
+    return None, None
+
+
+def geocode_address_uz(address, timeout=5, force=False):
+    """OFD manzilidan lat/lng. Muvaffaqiyat cache; muvaffaqiyatsizlik vaqtinchalik."""
     global _GEO_LAST_TS
     addr = str(address or "").strip()
     if len(addr) < 6:
         return None, None
     cache_key = addr.lower()
-    if cache_key in _GEO_CACHE:
-        return _GEO_CACHE[cache_key]
+    now = time.time()
+    cached = _GEO_CACHE.get(cache_key)
+    if cached is not None and valid_ofd_coords(cached[0], cached[1]):
+        return cached
+    fail_at = _GEO_FAIL_AT.get(cache_key)
+    if (not force) and fail_at and (now - fail_at) < _GEO_FAIL_TTL:
+        return None, None
 
-    variants = ofd_address_query_variants(addr)
+    variants = ofd_address_query_variants(addr)[:6]
     hit = (None, None)
     with _geo_lock():
-        if cache_key in _GEO_CACHE:
-            return _GEO_CACHE[cache_key]
+        cached = _GEO_CACHE.get(cache_key)
+        if cached is not None and valid_ofd_coords(cached[0], cached[1]):
+            return cached
+        fail_at = _GEO_FAIL_AT.get(cache_key)
+        if (not force) and fail_at and (time.time() - fail_at) < _GEO_FAIL_TTL:
+            return None, None
+        if force:
+            _GEO_FAIL_AT.pop(cache_key, None)
         for q in variants:
-            wait = 1.05 - (time.time() - _GEO_LAST_TS)
+            wait = 0.55 - (time.time() - _GEO_LAST_TS)
             if wait > 0:
-                time.sleep(min(wait, 1.2))
-            params = urllib.parse.urlencode(
-                {
-                    "format": "jsonv2",
-                    "q": q,
-                    "countrycodes": "uz",
-                    "accept-language": "uz,ru,en",
-                    "limit": "1",
-                }
-            )
-            req = urllib.request.Request(
-                "https://nominatim.openstreetmap.org/search?" + params,
-                headers={
-                    "User-Agent": "VaksinaMed-GPS/1.0 (ofd station geocode)",
-                    "Accept": "application/json",
-                },
-            )
+                time.sleep(min(wait, 0.8))
+            _GEO_LAST_TS = time.time()
             try:
-                _GEO_LAST_TS = time.time()
-                with urllib.request.urlopen(req, timeout=timeout, context=_ssl_ctx()) as resp:
-                    rows = json.loads(resp.read().decode("utf-8", "replace") or "[]")
+                lat, lng = _geocode_nominatim(q, timeout=timeout)
             except Exception:
-                continue
-            if not isinstance(rows, list) or not rows:
-                continue
-            try:
-                lat_f = float(rows[0].get("lat"))
-                lng_f = float(rows[0].get("lon"))
-            except (TypeError, ValueError, AttributeError):
-                continue
-            if valid_ofd_coords(lat_f, lng_f):
-                hit = (round(lat_f, 6), round(lng_f, 6))
+                lat = lng = None
+            if lat is None:
+                try:
+                    lat, lng = _geocode_photon(q, timeout=timeout)
+                except Exception:
+                    lat = lng = None
+            if lat is not None and lng is not None:
+                hit = (lat, lng)
                 break
-        _GEO_CACHE[cache_key] = hit
+        if hit[0] is not None:
+            _GEO_CACHE[cache_key] = hit
+            _GEO_FAIL_AT.pop(cache_key, None)
+        else:
+            # Abadiy None saqlamaymiz — keyingi refresh qayta urinadi
+            _GEO_FAIL_AT[cache_key] = time.time()
+            _GEO_CACHE.pop(cache_key, None)
     return hit
 
 
-def fill_ofd_gps_from_address(ofd):
+def fill_ofd_gps_from_address(ofd, force=False):
     """OFD 0.0/0.0 bersa — manzildan GPS to‘ldiradi."""
     if not isinstance(ofd, dict):
         return ofd
@@ -188,7 +256,7 @@ def fill_ofd_gps_from_address(ofd):
     addr = str(ofd.get("address") or "").strip()
     if not addr:
         return ofd
-    lat, lng = geocode_address_uz(addr)
+    lat, lng = geocode_address_uz(addr, force=force)
     if lat is not None and lng is not None:
         ofd["ofdLat"] = lat
         ofd["ofdLng"] = lng

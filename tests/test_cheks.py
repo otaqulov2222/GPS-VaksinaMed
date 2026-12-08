@@ -76,9 +76,10 @@ class CheksParseTest(unittest.TestCase):
         )
         self.assertTrue(any(v == "Oltintopgan, Bektemir, Toshkent" for v in vs))
         self.assertTrue(any("Oltintopgan" in v and "Bektemir" in v for v in vs))
-        # Ko‘cha variantlari tuman-only dan oldin
+        # Eng yaxshi qisqa so‘rov birinchi
+        self.assertEqual(vs[0], "Oltintopgan, Bektemir, Toshkent")
         street_i = next(i for i, v in enumerate(vs) if v == "Oltintopgan, Bektemir, Toshkent")
-        district_i = next(i for i, v in enumerate(vs) if v.startswith("Bektemir tumani"))
+        district_i = next(i for i, v in enumerate(vs) if "Bektemir tumani" in v and "Oltintopgan" not in v)
         self.assertLess(street_i, district_i)
 
     def test_prefer_drops_zero_gps(self):

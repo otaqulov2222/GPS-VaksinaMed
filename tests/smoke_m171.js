@@ -29,16 +29,19 @@ must('fill_ofd_gps_from_address', /def fill_ofd_gps_from_address\(/.test(py));
 must('reject 0.0 comment', /0\.0/.test(py) && /geocode/.test(py));
 
 const vs = fs.readFileSync(path.join(root, 'vm_server.py'), 'utf8');
-must('VM_BUILD m171', /VM_BUILD = "m171"/.test(vs));
+must('VM_BUILD m172', /VM_BUILD = "m172"/.test(vs));
 must('valid_ofd_coords apply', /valid_ofd_coords/.test(vs));
 must('missing_address refresh', /missing_address/.test(vs));
+must('photon fallback', /_geocode_photon|photon\.komoot/.test(py));
+must('fail TTL not permanent', /_GEO_FAIL_TTL/.test(py));
 
 const idx = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
-must('index m171', /__VM_BUILD = 'm171'/.test(idx));
-must('cheks.js v41', /cheks\.js\?v=41/.test(idx));
+must('index m172', /__VM_BUILD = 'm172'/.test(idx));
+must('cheks.js v42', /cheks\.js\?v=42/.test(idx));
+must('maps by address', /Manzil xaritada ochish/.test(js));
 
 if (process.exitCode) {
   console.error('Smoke failed');
 } else {
-  console.log('Smoke m171 passed');
+  console.log('Smoke m172 passed');
 }
