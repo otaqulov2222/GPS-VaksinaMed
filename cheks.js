@@ -664,18 +664,31 @@ const VMCheks = {
     const s = String(text || '');
     if (!s) return '';
     const lineRe = /(?:karta|card|pan|humo|uzcard|visa|mastercard|pl\.?\s*karta)/i;
+    const maskOnLine = /(?:(\d{4})\s*)?[*\u2022•xX.]{2,8}\s*(\d{4})/gi;
     const lines = s.split(/[\r\n]+/);
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (!lineRe.test(line)) continue;
-      const groups = line.match(/\d{4}/g);
-      if (groups && groups.length) return groups[groups.length - 1];
+      // Maska ustun — yil/vaqt (2026) ni kartaga olmasin
+      let first4 = '';
+      let last4 = '';
+      let mm;
+      maskOnLine.lastIndex = 0;
+      while ((mm = maskOnLine.exec(line))) {
+        if (mm[1]) first4 = mm[1];
+        last4 = mm[2] || '';
+      }
+      if (last4) return last4;
+      const bare = line.match(/(?:karta|card|pan)\s*[:№]?\s*(\d{4})\b/i);
+      if (bare) return bare[1];
     }
     const blockRe = /(?:karta|card|pan|humo|uzcard|visa|mastercard|pl\.?\s*karta)[^0-9\n]{0,40}((?:\d{4}|\*{4}|X{4}|•{4})(?:\s*(?:\d{4}|\*{4}|X{4}|•{4})){1,4})/ig;
     let bm;
     let lastBlock = '';
     while ((bm = blockRe.exec(s))) {
-      const groups = String(bm[1] || '').match(/\d{4}/g);
+      const chunk = String(bm[1] || '');
+      if (!/[*•xX]/i.test(chunk)) continue;
+      const groups = chunk.match(/\d{4}/g);
       if (groups && groups.length) lastBlock = groups[groups.length - 1];
     }
     if (lastBlock) return lastBlock;
@@ -2949,25 +2962,19 @@ const VMCheks = {
       modal.classList.add('open');
       modal.setAttribute('aria-hidden', 'false');
     }
-    // Karta yo'q bo'lsa — karta kiritish maydonini avto ochish va fokus
+    // Karta yo'q — OCR paneli ochilsin (qo‘lda input yo‘q)
     const shouldOpenCard = row && this.needsCard(row);
     if ((opts && opts.openEdit) || shouldOpenCard) {
       const det = box && box.querySelector('.chek-p-manual');
       if (det) {
         det.open = true;
-        if (shouldOpenCard) {
-          setTimeout(() => {
-            try { det.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
-            const cardInp = document.getElementById('chek-manual-card');
-            if (cardInp) { cardInp.focus(); if (cardInp.select) cardInp.select(); }
-          }, 80);
-        } else {
-          setTimeout(() => {
-            try { det.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (e) {}
-            const cardInp = document.getElementById('chek-manual-card');
-            if (cardInp) { cardInp.focus(); if (cardInp.select) cardInp.select(); }
-          }, 60);
-        }
+        setTimeout(() => {
+          try { det.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); } catch (e) {}
+          const ocrBtn = document.getElementById('chek-ocr-shot');
+          if (ocrBtn && shouldOpenCard) {
+            try { ocrBtn.focus(); } catch (e) {}
+          }
+        }, 80);
       }
     }
     this.watchPendingPaper();
@@ -3046,32 +3053,50 @@ const VMCheks = {
       await this.closeScan();
       // draft.qr = skanerdan kelgan asl OFD havola
       this.openPaper(Object.assign({ id: 'tmp_scan', qr: raw, qrSource: 'scan' }, draft), true, false);
-      let ocrText = '';
-      // OFD kechiksa ham OCR matnini skaner bilan yuboramiz
-      if (paperShot) {
-        try {
-          ocrText = await this.ocrPaperText(paperShot);
-        } catch (_e) {}
-      }
-      const scanBody = { plate: this.openPlate, qr: raw, qrSource: 'scan' };
-      if (ocrText) {
-        scanBody.ocrText = ocrText;
-        scanBody.fromOcr = true;
-      }
+      // OCR ni scan bilan parallel — UI bloklanmasin
+      const ocrPromise = paperShot
+        ? this.ocrPaperText(paperShot).catch(() => '')
+        : Promise.resolve('');
       const d = await vmApi('/api/office/cheks/scan', {
         method: 'POST',
-        body: JSON.stringify(scanBody),
-        timeoutMs: 20000
+        body: JSON.stringify({ plate: this.openPlate, qr: raw, qrSource: 'scan' }),
+        timeoutMs: 15000
       });
       if (d.item) this.applyItems([d.item].concat(Array.isArray(d.items) ? d.items : []));
       else if (Array.isArray(d.items)) this.applyItems(d.items);
       this.render();
       if (d.item) {
         let item = d.item;
-        // OFD kartani bermasa — OCR qayta urinish (skaner suratidan)
-        if (this.needsCard(item) && paperShot && !item.cardLast4) {
-          const ocrItem = await this.applyOcrCardToItem(item, paperShot);
-          if (ocrItem) item = ocrItem;
+        // OFD kartani bermasa — skaner suratidan OCR (parallel natija)
+        const needOcr = !item.cardLast4 && (
+          this.needsCard(item) ||
+          item.ofdOk ||
+          item.cardTotal > 0 ||
+          item.cardType ||
+          item.payMethod === 'Bank kartasi'
+        );
+        if (needOcr && paperShot) {
+          const ocrText = await ocrPromise;
+          if (ocrText && this.extractCardFromText(ocrText)) {
+            try {
+              const d2 = await vmApi('/api/office/cheks/update', {
+                method: 'POST',
+                body: JSON.stringify({ id: item.id, fromOcr: true, ocrText: ocrText })
+              });
+              if (d2.item) {
+                this.applyItems([d2.item].concat(Array.isArray(d2.items) ? d2.items : []));
+                item = d2.item;
+                if (item.cardMatch === 'mismatch') this.toast('⚠ OCR: chek kartasi park bilan mos emas!');
+                else if (item.cardLast4) this.toast('OCR: karta •••• ' + item.cardLast4);
+              }
+            } catch (_e) {
+              const ocrItem = await this.applyOcrCardToItem(item, paperShot);
+              if (ocrItem) item = ocrItem;
+            }
+          } else if (this.needsCard(item)) {
+            // OCR matn bo‘sh — foydalanuvchi qayta surat olishi mumkin
+            this.toast('OFD karta bermadi — «Qog‘ozdan o‘qish» bilan surat oling');
+          }
         }
         const keep = this.paperItem && (
           String(this.paperItem.id) === 'tmp_scan' ||

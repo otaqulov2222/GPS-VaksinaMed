@@ -264,6 +264,17 @@ class CheksParseTest(unittest.TestCase):
         self.assertEqual(last4, "8405")
         self.assertIn("8405", mask)
 
+    def test_extract_ignores_year_on_humo_line(self):
+        # Yil kartaga aylanmasin
+        mask, last4 = cheks.extract_card_from_text("HUMO to'lov 2026-12-08")
+        self.assertEqual(last4, "")
+        self.assertEqual(mask, "")
+
+    def test_extract_split_ocr_lines(self):
+        text = "CHINOBOD NEFT\nKarta:\nHUMO **** 5614 **** 8405\nJAMI 180000"
+        mask, last4 = cheks.extract_card_from_text(text)
+        self.assertEqual(last4, "8405")
+
     def test_normalize_card_last4(self):
         mask, last4 = cheks.normalize_card_number("8600144412345678")
         self.assertEqual(last4, "5678")

@@ -360,30 +360,44 @@ def extract_card_from_text(text):
         line = str(line or "").strip()
         if not line:
             return "", ""
-        # Karta qatori: HUMO/UZCARD/Karta … — eng o'ngdagi 4 raqam
-        if re.search(r"(?:karta|card|pan|humo|uzcard|visa|mastercard|pl\.?\s*karta)", line, re.I):
-            groups = re.findall(r"\d{4}", line)
-            if groups:
-                last4 = groups[-1]
-                first = groups[0] if len(groups) >= 2 and groups[0] != last4 else ""
-                if first and re.match(r"^\d{4}$", first):
-                    return f"{first} •••• {last4}", last4
-                return f"•••• {last4}", last4
+        if not re.search(
+            r"(?:karta|card|pan|humo|uzcard|visa|mastercard|pl\.?\s*karta)", line, re.I
+        ):
+            return "", ""
+        # Avvalo maska (**** 8405) — yil/vaqt (2026, 1205) ni kartaga olmasin
+        first4 = None
+        last4 = None
+        for m in re.finditer(
+            r"(?:(\d{4})\s*)?[*\u2022•xX.]{2,8}\s*(\d{4})", line, re.I
+        ):
+            if m.group(1):
+                first4 = m.group(1)
+            last4 = m.group(2)
+        if last4:
+            if first4 and first4 != last4:
+                return f"{first4} •••• {last4}", last4
+            return f"•••• {last4}", last4
+        # Faqat aniq "Karta: 1234" — yolg'iz HUMO + yil emas
+        m2 = re.search(r"(?:karta|card|pan)\s*[:№]?\s*(\d{4})\b", line, re.I)
+        if m2:
+            return normalize_card_number(m2.group(1))
         return "", ""
 
-    # 1) Qatorlar bo'yicha (OCR ko'pincha shunday keladi)
+    # 1) Qatorlar bo'yicha (OCR)
     for line in re.split(r"[\r\n]+", s):
         mask, last4 = _from_line(line)
         if last4:
             return mask, last4
-    # Bitta uzun qator: "… HUMO **** 5614 **** 8405 …"
+    # Bitta uzun qator
     for m in re.finditer(
         r"(?:karta|card|pan|humo|uzcard|visa|mastercard|pl\.?\s*karta)[^0-9\n]{0,40}((?:\d{4}|\*{4}|X{4}|•{4})(?:\s*(?:\d{4}|\*{4}|X{4}|•{4})){1,4})",
         s,
         re.I,
     ):
-        groups = re.findall(r"\d{4}", m.group(1))
-        if groups:
+        chunk = m.group(1)
+        groups = re.findall(r"\d{4}", chunk)
+        stars = bool(re.search(r"[*\u2022•xX]", chunk, re.I))
+        if groups and stars:
             last4 = groups[-1]
             first = groups[0] if len(groups) >= 2 and groups[0] != last4 else ""
             if first:
