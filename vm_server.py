@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m167"
+VM_BUILD = "m168"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -3583,7 +3583,7 @@ class OfficeStore:
                 row["merchant"] = str(patch.get("merchant"))[:180]
                 row["manual"] = True
             if "cardNumber" in patch or "cardLast4" in patch:
-                # OFD dan kelgan kartani qo'lda o'zgartirish mumkin emas (paddeshka oldini olish)
+                # OFD dan kelgan kartani qo'lda o'zgartirish mumkin emas
                 if str(row.get("cardSource") or "") == "ofd" and row.get("cardLast4"):
                     return None, "OFD kartasini qo‘lda o‘zgartirish mumkin emas"
                 raw_c = patch.get("cardNumber") if "cardNumber" in patch else patch.get("cardLast4")
@@ -3594,23 +3594,12 @@ class OfficeStore:
                 else:
                     c_mask, c_last4 = chekmod.normalize_card_number(raw_c)
                     if not c_last4:
-                        return None, "Karta oxirgi 4 raqami noto'g'ri"
-                    # Faqat park (Boshqaruv) dagi kompaniya kartasiga teng bo'lsa qabul
-                    _raw, _mask, fleet4 = self._fleet_card_for_plate(row.get("plate"))
-                    if fleet4 and c_last4 != fleet4:
-                        return None, (
-                            "Bu karta parkdagi kompaniya kartasiga mos emas (•••• %s). "
-                            "Boshqaruv → Mashina va narx da to‘g‘ri kartani saqlang yoki OFD dan kelishini kuting."
-                            % fleet4
-                        )
-                    if not fleet4:
-                        return None, (
-                            "Avval Boshqaruv → Mashina va narx da shu mashina uchun kompaniya kartasini kiriting. "
-                            "Qo‘lda istalgan raqam yozish mumkin emas."
-                        )
+                        return None, "Qog‘ozdagi karta oxirgi 4 raqami noto'g'ri"
+                    # Muhim: qog'ozdagi raqam saqlanadi. Park bilan FARQ bo'lsa ham
+                    # rad etilmaydi — mismatch sifatida ko'rinadi (sherik kartasi nazorati).
                     row["cardNumber"] = c_mask
                     row["cardLast4"] = c_last4
-                    row["cardSource"] = "fleet"
+                    row["cardSource"] = "manual"
                     row["cardUpdatedBy"] = str(username or "")[:40]
                     row["cardUpdatedAt"] = iso_now()
             if patch.get("cardType"):

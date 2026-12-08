@@ -634,25 +634,28 @@ const VMCheks = {
     return '';
   },
 
-  /* OFD kartasi yo'qmi va park kartasi ham tasdiqlanmaganmi */
+  /* OFD/qog'oz kartasi yo'q yoki park bilan mos emas */
   needsCard(r) {
     if (!r || !r.ofdOk) return false;
     const isCard = r.cardTotal > 0 || r.payMethod === 'Bank kartasi' || r.cardType;
     if (!isCard) return false;
-    if (r.cardMatch === 'mismatch') return true;            // firibgarlik — doim ogohlantirish
-    if (r.cardLast4 || r.cardNumber) return false;          // OFD / tasdiqlangan
-    return true; // OFD bermadi — park kartasini ko'rsatamiz / tasdiqlash kerak
+    if (r.cardMatch === 'mismatch') return true; // sherik/boshqa karta — doim ogohlantirish
+    if (r.cardLast4 || r.cardNumber) return false; // OFD yoki qog'ozdan kiritilgan
+    return true; // OFD bermadi — qog'ozdagi 4 raqamni yozish kerak
   },
 
   cardMatchBadge(r) {
     if (!r) return '';
-    if (r.cardMatch === 'ok') return '<span class="chek-card-match ok">✓ Park kartasi bilan mos</span>';
-    if (r.cardMatch === 'mismatch') return '<span class="chek-card-match bad">⚠ Boshqa karta — park kartasiga mos emas!</span>';
+    if (r.cardMatch === 'ok') return '<span class="chek-card-match ok">✓ Chek kartasi park kartasi bilan mos</span>';
+    if (r.cardMatch === 'mismatch') return '<span class="chek-card-match bad">⚠ Chekdagi karta park kartasiga mos emas — boshqa karta!</span>';
     if (r.cardMatch === 'ofd_missing' && r.fleetCardLast4) {
-      return '<span class="chek-card-match warn">OFD raqam bermadi · park kartasi: •••• ' + this.esc(r.fleetCardLast4) + '</span>';
+      return '<span class="chek-card-match warn">OFD raqam bermadi — qog‘ozdagi 4 raqamni yozing (park: •••• ' + this.esc(r.fleetCardLast4) + ')</span>';
+    }
+    if (r.cardMatch === 'ofd_missing') {
+      return '<span class="chek-card-match warn">OFD raqam bermadi — qog‘ozdagi 4 raqamni yozing</span>';
     }
     if (r.cardMatch === 'fleet_missing' && r.cardLast4) {
-      return '<span class="chek-card-match warn">Parkda karta yo‘q — Boshqaruvga kiriting</span>';
+      return '<span class="chek-card-match warn">Parkda karta yo‘q — Boshqaruvga kiriting (solishtirish uchun)</span>';
     }
     return '';
   },
@@ -1270,17 +1273,26 @@ const VMCheks = {
     const ofdLocked = r.cardSource === 'ofd' && !!(r.cardLast4 || r.cardNumber);
     const fleet4 = String(r.fleetCardLast4 || r.cardExpectedLast4 || '').trim();
     const fleetMask = String(r.fleetCard || r.cardExpected || (fleet4 ? ('•••• ' + fleet4) : '')).trim();
-    // Qo'lda ixtiyoriy raqam YO'Q — faqat park kartasini tasdiqlash (paddeshka oldini olish)
+    const paperCardHint = fleet4
+      ? `Park kartasi (solishtirish): <b>•••• ${this.esc(fleet4)}</b>. Qog‘ozdagi raqam boshqacha bo‘lsa — shu yerga yozing, tizim ogohlantiradi.`
+      : `Parkda karta yo‘q — baribir <b>qog‘ozdagi</b> 4 raqamni yozing. Keyin Boshqaruvga park kartasini kiriting.`;
+    // Muhim: park kartasini AVTO qo‘ymaymiz — faqat qog‘ozdagi raqam (sherik kartasi ushlansin)
     const cardEditFields = ofdLocked
-      ? `<p style="margin:0;color:#0f7a3e;font-size:12px;font-weight:700">OFD dan kelgan karta o‘zgartirilmaydi.</p>`
-      : (fleet4
-        ? `<p>OFD raqam bermadi. Qog‘ozdagi oxirgi 4 raqam <b>${this.esc(fleet4)}</b> (park kartasi) bilan mosmi?</p>
-           <input type="hidden" id="chek-manual-card" value="${this.esc(fleet4)}">
-           <input type="hidden" id="chek-manual-cardtype" value="${this.esc(cTypeVal)}">
-           <button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save">Ha — park kartasi (•••• ${this.esc(fleet4)})</button>`
-        : `<p style="color:#9a5b00">Avval <b>Boshqaruv → Mashina va narx</b> da shu mashina uchun kompaniya kartasini kiriting. Qo‘lda istalgan raqam yozish mumkin emas.</p>`);
+      ? `<p style="margin:0;color:#0f7a3e;font-size:12px;font-weight:700">OFD dan kelgan karta o‘zgartirilmaydi (haqiqiy chek).</p>`
+      : `<p>OFD karta bermadi. <b>Qog‘oz chekdagi</b> oxirgi 4 raqamni yozing — haydovchi kartasi emas.</p>
+         <p style="margin:6px 0 0;font-size:12px;color:#7a4700">${paperCardHint}</p>
+         <label>Qog‘ozdagi oxirgi 4 raqam</label>
+         <input type="text" id="chek-manual-card" inputmode="numeric" maxlength="24" autocomplete="off" placeholder="masalan 8405" value="">
+         <label>Karta turi</label>
+         <select id="chek-manual-cardtype">
+           <option value="HUMO"${cTypeVal === 'HUMO' ? ' selected' : ''}>HUMO</option>
+           <option value="UZCARD"${cTypeVal === 'UZCARD' ? ' selected' : ''}>UZCARD</option>
+           <option value="VISA"${cTypeVal === 'VISA' ? ' selected' : ''}>VISA</option>
+           <option value="Mastercard"${cTypeVal === 'MASTERCARD' ? ' selected' : ''}>Mastercard</option>
+         </select>
+         <button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save">Qog‘oz kartasini saqlash</button>`;
     const manual = forPreview ? '' : (r.ofdOk ? `<details class="chek-p-manual"${this.needsCard(r) && !ofdLocked ? ' open' : ''}>
-      <summary>Karta nazorati</summary>
+      <summary>Karta nazorati (qog‘oz)</summary>
       ${cardEditFields}
     </details>` : `<details class="chek-p-manual" ${badTerm || kind === 'wait' ? 'open' : ''}>
       <summary>OFD kechiksa — FM ni qayta yozish / summa</summary>
@@ -1291,30 +1303,26 @@ const VMCheks = {
       <label>Stansiya nomi</label>
       <input type="text" id="chek-manual-mer" placeholder="Zapravka nomi" value="${this.esc(r.merchant || '')}">
       ${cardEditFields}
-      ${!ofdLocked && fleet4 ? '' : (!ofdLocked && !fleet4 ? '' : `<button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save">Saqlash</button>`)}
-      ${!ofdLocked && !fleet4 ? `<button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save">Summani saqlash</button>` : ''}
     </details>`);
     const noCard = this.needsCard(r);
     const mismatch = r.cardMatch === 'mismatch';
     const cardRowClass = (noCard || mismatch) ? ' chek-row-nocard' : '';
     let cardValStr = '';
     if (cardStr) {
-      cardValStr = (r.cardType ? r.cardType + ' · ' : '') + cardStr
-        + (r.cardSource === 'ofd' ? ' (OFD)' : (r.cardSource === 'fleet' ? ' (Park)' : (r.cardSource === 'manual' ? ' (Qo‘lda)' : '')));
-    } else if (fleetMask) {
-      cardValStr = (r.cardType ? r.cardType + ' · ' : '') + fleetMask + ' (park · OFD bermadi)';
+      const srcLabel = r.cardSource === 'ofd' ? ' (OFD)'
+        : (r.cardSource === 'manual' ? ' (qog‘oz)'
+          : (r.cardSource === 'fleet' ? ' (eski park tasdiq)' : ''));
+      cardValStr = (r.cardType ? r.cardType + ' · ' : '') + cardStr + srcLabel;
     } else if (r.cardType) {
-      cardValStr = r.cardType + ' · OFD raqam bermadi ⚠';
+      cardValStr = r.cardType + ' · qog‘ozdan kiriting ⚠';
     } else {
-      cardValStr = '—';
+      cardValStr = 'qog‘ozdan kiriting ⚠';
     }
     let cardAlertHtml = this.cardMatchBadge(r) || '';
     if (mismatch) {
-      cardAlertHtml = `<div class="chek-card-alert bad">⚠ <b>Boshqa karta!</b> OFD: ${this.esc(cardStr || ('•••• ' + (r.cardLast4 || '')))} · Park: ${this.esc(fleetMask || '—')}. Xodim o‘z / sherik kartasidan to‘lagan bo‘lishi mumkin.</div>`;
-    } else if (noCard && fleet4) {
-      cardAlertHtml = `<div class="chek-card-alert">OFD karta raqamini bermadi. Qog‘oz chekdagi oxirgi 4 raqam park kartasi (<b>•••• ${this.esc(fleet4)}</b>) bilan mosligini tekshiring — pastdan tasdiqlang. Istalgan raqam yozib bo‘lmaydi.</div>`;
-    } else if (noCard && !fleet4) {
-      cardAlertHtml = `<div class="chek-card-alert">⚠ OFD karta bermadi va parkda ham karta yo‘q. Avval <b>Boshqaruv → Mashina va narx</b> da kompaniya kartasini kiriting.</div>`;
+      cardAlertHtml = `<div class="chek-card-alert bad">⚠ <b>Boshqa karta!</b> Chek/qog‘oz: ${this.esc(cardStr || ('•••• ' + (r.cardLast4 || '')))} · Park: ${this.esc(fleetMask || '—')}. Sherik yoki boshqa kartadan to‘langan bo‘lishi mumkin.</div>`;
+    } else if (noCard) {
+      cardAlertHtml = `<div class="chek-card-alert">OFD karta raqamini bermadi. <b>Qog‘oz chekdagi</b> oxirgi 4 raqamni pastdan yozing${fleet4 ? ' va park (<b>•••• ' + this.esc(fleet4) + '</b>) bilan solishtiramiz' : ''}. Park kartasini avtomatik qo‘ymaymiz.</div>`;
     }
 
     const ofdLink = this.ofdLinkOf(r);
@@ -1355,8 +1363,8 @@ const VMCheks = {
       ${r.kkmName ? `<div class="chek-p-row"><span>KKM</span><b>${this.esc(r.kkmName)}</b></div>` : ''}
       <div class="chek-p-row"><span>Chek №</span><b>${this.esc(r.receiptNo || '—')}</b></div>
       <div class="chek-p-row"><span>FB</span><b>${this.esc(r.fiscalSign || '—')}</b></div>
-      <div class="chek-p-row${cardRowClass}"><span>Karta</span><b>${this.esc(cardValStr)}</b></div>
-      ${fleetMask && cardStr && r.cardMatch !== 'ofd_missing' ? `<div class="chek-p-row"><span>Park kartasi</span><b>${this.esc(fleetMask)}</b></div>` : ''}
+      <div class="chek-p-row${cardRowClass}"><span>Karta (chek)</span><b>${this.esc(cardValStr)}</b></div>
+      ${fleetMask ? `<div class="chek-p-row"><span>Park kartasi</span><b>${this.esc(fleetMask)}</b></div>` : ''}
       ${cardAlertHtml}
       ${(r.ofdLat != null && r.ofdLng != null) ? `<div class="chek-p-row"><span>Zapravka GPS</span><b><a href="https://maps.google.com/?q=${encodeURIComponent(r.ofdLat + ',' + r.ofdLng)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1;text-decoration:underline">${this.esc(Number(r.ofdLat).toFixed(5) + ', ' + Number(r.ofdLng).toFixed(5))}</a></b></div>` : ''}
       <div class="chek-pill ${kind}" style="margin:12px auto 0;">${this.esc(this.ofdLabel(r))}</div>
@@ -3007,7 +3015,16 @@ const VMCheks = {
     const body = { id };
     if (mer) body.merchant = mer.value;
     if (amt && String(amt.value).trim()) body.amount = amt.value;
-    if (cardInp) body.cardNumber = String(cardInp.value || '').trim();
+    if (cardInp) {
+      const rawCard = String(cardInp.value || '').trim();
+      const digits = rawCard.replace(/\D/g, '');
+      if (!digits || digits.length < 4) {
+        this.toast('Qog‘ozdagi karta oxirgi 4 raqamini yozing');
+        try { cardInp.focus(); } catch (_e) {}
+        return;
+      }
+      body.cardNumber = rawCard;
+    }
     if (cardTypeSel && cardTypeSel.value) body.cardType = cardTypeSel.value;
     try {
       const d = await vmApi('/api/office/cheks/update', {
@@ -3019,9 +3036,17 @@ const VMCheks = {
       if (d.item) {
         this.paperItem = d.item;
         this.openPaper(d.item, this.paperFromScan, this.paperDup);
+        if (d.item.cardMatch === 'mismatch') {
+          this.toast('⚠ Chekdagi karta park kartasiga mos emas!');
+        } else if (d.item.cardMatch === 'ok') {
+          this.toast('✓ Chek kartasi park bilan mos');
+        } else {
+          this.toast('Chek yangilandi');
+        }
+      } else {
+        this.toast('Chek yangilandi');
       }
       this.render();
-      this.toast('Chek yangilandi');
     } catch (e) {
       this.toast(e.message || 'Saqlanmadi');
     }
