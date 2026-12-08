@@ -258,6 +258,12 @@ class CheksParseTest(unittest.TestCase):
         self.assertEqual(d["cardLast4"], "7788")
         self.assertEqual(d["cardSource"], "ofd")
 
+    def test_extract_humo_double_mask_rightmost(self):
+        # Qog'oz: HUMO **** 5614 **** 8405 — oxirgi 4 = 8405 (5614 emas)
+        mask, last4 = cheks.extract_card_from_text("Karta: HUMO **** 5614 **** 8405")
+        self.assertEqual(last4, "8405")
+        self.assertIn("8405", mask)
+
     def test_normalize_card_last4(self):
         mask, last4 = cheks.normalize_card_number("8600144412345678")
         self.assertEqual(last4, "5678")

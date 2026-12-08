@@ -348,22 +348,64 @@ def dig_card_from_obj(obj, depth=0, keyed=False):
 
 
 def extract_card_from_text(text):
-    """Qog'oz/HTML matndan karta maskasi (8600••••1234 / ****1234)."""
+    """Qog'oz/HTML/OCR matndan karta maskasi.
+
+    Muhim: 'HUMO **** 5614 **** 8405' da oxirgi 4 = 8405 (birinchi **** 5614 emas).
+    """
     s = str(text or "")
     if not s:
         return "", ""
-    m = _CARD_MASK_RE.search(s)
-    if not m:
-        # Ba'zi cheklarda faqat "Karta: 1234" yoki "PL.KARTA 1234"
-        m2 = re.search(r"(?:karta|card|pan)\s*[:№]?\s*(\d{4})\b", s, re.I)
-        if m2:
-            return normalize_card_number(m2.group(1))
+
+    def _from_line(line):
+        line = str(line or "").strip()
+        if not line:
+            return "", ""
+        # Karta qatori: HUMO/UZCARD/Karta … — eng o'ngdagi 4 raqam
+        if re.search(r"(?:karta|card|pan|humo|uzcard|visa|mastercard|pl\.?\s*karta)", line, re.I):
+            groups = re.findall(r"\d{4}", line)
+            if groups:
+                last4 = groups[-1]
+                first = groups[0] if len(groups) >= 2 and groups[0] != last4 else ""
+                if first and re.match(r"^\d{4}$", first):
+                    return f"{first} •••• {last4}", last4
+                return f"•••• {last4}", last4
         return "", ""
-    last4 = next((g for g in m.groups() if g), "")
-    if not last4:
-        return "", ""
-    chunk = m.group(0)
-    return normalize_card_number(chunk)
+
+    # 1) Qatorlar bo'yicha (OCR ko'pincha shunday keladi)
+    for line in re.split(r"[\r\n]+", s):
+        mask, last4 = _from_line(line)
+        if last4:
+            return mask, last4
+    # Bitta uzun qator: "… HUMO **** 5614 **** 8405 …"
+    for m in re.finditer(
+        r"(?:karta|card|pan|humo|uzcard|visa|mastercard|pl\.?\s*karta)[^0-9\n]{0,40}((?:\d{4}|\*{4}|X{4}|•{4})(?:\s*(?:\d{4}|\*{4}|X{4}|•{4})){1,4})",
+        s,
+        re.I,
+    ):
+        groups = re.findall(r"\d{4}", m.group(1))
+        if groups:
+            last4 = groups[-1]
+            first = groups[0] if len(groups) >= 2 and groups[0] != last4 else ""
+            if first:
+                return f"{first} •••• {last4}", last4
+            return f"•••• {last4}", last4
+
+    # 2) Eng o'ngdagi aniq maska (**** 8405 / 8600 **** 8405)
+    last_mask = None
+    for m in re.finditer(
+        r"(?:(?:\d{4})\s*[*\u2022•xX.]{2,8}\s*(\d{4})|(?:[*•xX]{4}|XXXX)\s*(\d{4}))",
+        s,
+        re.I,
+    ):
+        last_mask = next((g for g in m.groups() if g), "")
+    if last_mask:
+        return normalize_card_number(last_mask)
+
+    # 3) Oddiy "Karta: 1234"
+    m2 = re.search(r"(?:karta|card|pan)\s*[:№]?\s*(\d{4})\b", s, re.I)
+    if m2:
+        return normalize_card_number(m2.group(1))
+    return "", ""
 
 
 def _manual_hit_rec(parsed, ofd, sign):

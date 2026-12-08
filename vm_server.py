@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m168"
+VM_BUILD = "m169"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -2903,8 +2903,30 @@ class OfficeStore:
         mask, last4 = chekmod.normalize_card_number(raw)
         return raw, mask or raw, last4
 
+    def _apply_ocr_card_from_body(self, row, body, username=""):
+        """Qog'oz OCR matnidan kartani yozish (qo'lda raqam ishonchsiz)."""
+        import cheks as chekmod
+
+        if not isinstance(row, dict) or not isinstance(body, dict):
+            return False
+        if str(row.get("cardSource") or "") == "ofd" and row.get("cardLast4"):
+            return False
+        ocr_text = str(body.get("ocrText") or body.get("ocr_text") or "").strip()
+        if not ocr_text:
+            return False
+        c_mask, c_last4 = chekmod.extract_card_from_text(ocr_text)
+        if not c_last4:
+            return False
+        row["cardNumber"] = c_mask or ("•••• " + c_last4)
+        row["cardLast4"] = c_last4
+        row["cardSource"] = "ocr"
+        row["cardUpdatedBy"] = str(username or "")[:40]
+        row["cardUpdatedAt"] = iso_now()
+        row["cardOcrSnippet"] = ocr_text[:180]
+        return True
+
     def _enrich_chek_card_match(self, row):
-        """OFD kartasi vs park (kompaniya) kartasini solishtirish."""
+        """Chek/OCR kartasi vs park (kompaniya) kartasini solishtirish."""
         if not isinstance(row, dict):
             return row
         raw, mask, last4 = self._fleet_card_for_plate(row.get("plate"))
@@ -2915,13 +2937,12 @@ class OfficeStore:
             row["fleetCard"] = ""
             row["fleetCardLast4"] = ""
         ofd4 = str(row.get("cardLast4") or "").strip()
-        # OFD karta bermasa — park kartasini kutilyotgan qiymat sifatida ko'rsatamiz (soxta emas)
+        # OFD/OCR karta bermasa — park faqat solishtirish uchun (avto-yozilmaydi)
         if not ofd4 and last4 and (
             row.get("cardTotal") not in (None, "", 0, 0.0)
             or str(row.get("payMethod") or "") in ("Bank kartasi", "Aralash")
             or row.get("cardType")
         ):
-            # Faqat ko'rsatish uchun — cardSource ni 'ofd' qilmaymiz
             row["cardExpected"] = mask or ("•••• " + last4)
             row["cardExpectedLast4"] = last4
             row["cardExpectedSource"] = "fleet"
@@ -3154,6 +3175,9 @@ class OfficeStore:
                 ),
                 "needFm": True,
             }
+        # OFD karta bermasa — skaner yuborgan OCR matndan olish
+        if not row.get("cardLast4"):
+            self._apply_ocr_card_from_body(row, body, username)
         dup_id = ""
         with self.lock:
             items = self.cheks_list()
@@ -3582,26 +3606,31 @@ class OfficeStore:
             if patch.get("merchant"):
                 row["merchant"] = str(patch.get("merchant"))[:180]
                 row["manual"] = True
-            if "cardNumber" in patch or "cardLast4" in patch:
-                # OFD dan kelgan kartani qo'lda o'zgartirish mumkin emas
+            # Karta: faqat OFD yoki qog'oz OCR — qo'lda yozish (cheating) yo'q
+            ocr_text = str(patch.get("ocrText") or patch.get("ocr_text") or "").strip()
+            from_ocr = bool(patch.get("fromOcr") or patch.get("from_ocr") or ocr_text)
+            if from_ocr or "cardNumber" in patch or "cardLast4" in patch:
                 if str(row.get("cardSource") or "") == "ofd" and row.get("cardLast4"):
                     return None, "OFD kartasini qo‘lda o‘zgartirish mumkin emas"
-                raw_c = patch.get("cardNumber") if "cardNumber" in patch else patch.get("cardLast4")
-                if str(raw_c or "").strip() == "":
-                    row["cardNumber"] = ""
-                    row["cardLast4"] = ""
-                    row["cardSource"] = ""
-                else:
-                    c_mask, c_last4 = chekmod.normalize_card_number(raw_c)
-                    if not c_last4:
-                        return None, "Qog‘ozdagi karta oxirgi 4 raqami noto'g'ri"
-                    # Muhim: qog'ozdagi raqam saqlanadi. Park bilan FARQ bo'lsa ham
-                    # rad etilmaydi — mismatch sifatida ko'rinadi (sherik kartasi nazorati).
-                    row["cardNumber"] = c_mask
-                    row["cardLast4"] = c_last4
-                    row["cardSource"] = "manual"
-                    row["cardUpdatedBy"] = str(username or "")[:40]
-                    row["cardUpdatedAt"] = iso_now()
+                c_mask, c_last4 = "", ""
+                if ocr_text:
+                    c_mask, c_last4 = chekmod.extract_card_from_text(ocr_text)
+                if not c_last4 and from_ocr:
+                    return None, "Qog‘oz suratidan karta o‘qilmadi — chekni yaqinroq qilib qayta oling"
+                if not from_ocr:
+                    return None, (
+                        "Karta raqamini qo‘lda yozib bo‘lmaydi. "
+                        "QR/rasm orqali qog‘ozdan avtomatik o‘qiladi."
+                    )
+                if not c_last4:
+                    return None, "Qog‘ozdan karta topilmadi"
+                row["cardNumber"] = c_mask or ("•••• " + c_last4)
+                row["cardLast4"] = c_last4
+                row["cardSource"] = "ocr"
+                row["cardUpdatedBy"] = str(username or "")[:40]
+                row["cardUpdatedAt"] = iso_now()
+                if ocr_text:
+                    row["cardOcrSnippet"] = ocr_text[:180]
             if patch.get("cardType"):
                 row["cardType"] = str(patch.get("cardType"))[:40]
             row["updatedAt"] = iso_now()

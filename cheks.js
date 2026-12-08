@@ -634,14 +634,14 @@ const VMCheks = {
     return '';
   },
 
-  /* OFD/qog'oz kartasi yo'q yoki park bilan mos emas */
+  /* OFD/OCR kartasi yo'q yoki park bilan mos emas */
   needsCard(r) {
     if (!r || !r.ofdOk) return false;
     const isCard = r.cardTotal > 0 || r.payMethod === 'Bank kartasi' || r.cardType;
     if (!isCard) return false;
-    if (r.cardMatch === 'mismatch') return true; // sherik/boshqa karta — doim ogohlantirish
-    if (r.cardLast4 || r.cardNumber) return false; // OFD yoki qog'ozdan kiritilgan
-    return true; // OFD bermadi — qog'ozdagi 4 raqamni yozish kerak
+    if (r.cardMatch === 'mismatch') return true;
+    if (r.cardLast4 || r.cardNumber) return false;
+    return true; // OFD bermadi — qog‘oz OCR kerak
   },
 
   cardMatchBadge(r) {
@@ -649,15 +649,147 @@ const VMCheks = {
     if (r.cardMatch === 'ok') return '<span class="chek-card-match ok">✓ Chek kartasi park kartasi bilan mos</span>';
     if (r.cardMatch === 'mismatch') return '<span class="chek-card-match bad">⚠ Chekdagi karta park kartasiga mos emas — boshqa karta!</span>';
     if (r.cardMatch === 'ofd_missing' && r.fleetCardLast4) {
-      return '<span class="chek-card-match warn">OFD raqam bermadi — qog‘ozdagi 4 raqamni yozing (park: •••• ' + this.esc(r.fleetCardLast4) + ')</span>';
+      return '<span class="chek-card-match warn">OFD bermadi — qog‘oz OCR (park: •••• ' + this.esc(r.fleetCardLast4) + ')</span>';
     }
     if (r.cardMatch === 'ofd_missing') {
-      return '<span class="chek-card-match warn">OFD raqam bermadi — qog‘ozdagi 4 raqamni yozing</span>';
+      return '<span class="chek-card-match warn">OFD bermadi — qog‘ozdan avtomatik o‘qiladi</span>';
     }
     if (r.cardMatch === 'fleet_missing' && r.cardLast4) {
-      return '<span class="chek-card-match warn">Parkda karta yo‘q — Boshqaruvga kiriting (solishtirish uchun)</span>';
+      return '<span class="chek-card-match warn">Parkda karta yo‘q — Boshqaruvga kiriting</span>';
     }
     return '';
+  },
+
+  extractCardFromText(text) {
+    const s = String(text || '');
+    if (!s) return '';
+    const lineRe = /(?:karta|card|pan|humo|uzcard|visa|mastercard|pl\.?\s*karta)/i;
+    const lines = s.split(/[\r\n]+/);
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      if (!lineRe.test(line)) continue;
+      const groups = line.match(/\d{4}/g);
+      if (groups && groups.length) return groups[groups.length - 1];
+    }
+    const blockRe = /(?:karta|card|pan|humo|uzcard|visa|mastercard|pl\.?\s*karta)[^0-9\n]{0,40}((?:\d{4}|\*{4}|X{4}|•{4})(?:\s*(?:\d{4}|\*{4}|X{4}|•{4})){1,4})/ig;
+    let bm;
+    let lastBlock = '';
+    while ((bm = blockRe.exec(s))) {
+      const groups = String(bm[1] || '').match(/\d{4}/g);
+      if (groups && groups.length) lastBlock = groups[groups.length - 1];
+    }
+    if (lastBlock) return lastBlock;
+    const maskRe = /(?:(?:\d{4})\s*[*\u2022•xX.]{2,8}\s*(\d{4})|(?:[*•xX]{4}|XXXX)\s*(\d{4}))/gi;
+    let m;
+    let last = '';
+    while ((m = maskRe.exec(s))) last = m[1] || m[2] || '';
+    return last || '';
+  },
+
+  loadTesseract() {
+    if (window.Tesseract) return Promise.resolve();
+    if (this._tessLoad) return this._tessLoad;
+    this._tessLoad = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
+      s.async = true;
+      s.onload = () => resolve();
+      s.onerror = () => reject(new Error('OCR yuklanmadi'));
+      document.head.appendChild(s);
+    });
+    return this._tessLoad;
+  },
+
+  async ocrPaperText(dataUrl) {
+    if (!dataUrl) return '';
+    try {
+      await this.loadTesseract();
+      const res = await window.Tesseract.recognize(dataUrl, 'eng', {
+        logger: function () {},
+        tessedit_pageseg_mode: '6'
+      });
+      return String((res && res.data && res.data.text) || '')
+        .replace(/[ \t]+/g, ' ')
+        .trim()
+        .slice(0, 2000);
+    } catch (e) {
+      return '';
+    }
+  },
+
+  captureVideoShot(video) {
+    try {
+      const v = video;
+      if (!v || v.readyState < 2) return '';
+      const vw = v.videoWidth || 0;
+      const vh = v.videoHeight || 0;
+      if (vw < 40 || vh < 40) return '';
+      const c = document.createElement('canvas');
+      const max = 1200;
+      const sc = Math.min(1, max / Math.max(vw, vh));
+      c.width = Math.max(1, Math.round(vw * sc));
+      c.height = Math.max(1, Math.round(vh * sc));
+      const ctx = c.getContext('2d');
+      if (!ctx) return '';
+      ctx.drawImage(v, 0, 0, c.width, c.height);
+      return c.toDataURL('image/jpeg', 0.82);
+    } catch (e) {
+      return '';
+    }
+  },
+
+  async fileToDataUrl(file) {
+    return new Promise((resolve) => {
+      try {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => resolve('');
+        reader.readAsDataURL(file);
+      } catch (e) {
+        resolve('');
+      }
+    });
+  },
+
+  async applyOcrCardToItem(item, dataUrl) {
+    if (!item || !item.id || String(item.id).indexOf('tmp') === 0) return null;
+    if (!dataUrl) return null;
+    if (item.cardSource === 'ofd' && item.cardLast4) return item;
+    this.toast('Qog‘ozdan karta o‘qilmoqda…');
+    const text = await this.ocrPaperText(dataUrl);
+    if (!text) {
+      this.toast('OCR ishlamadi — chekni yorug‘roq qilib qayta skanerlang');
+      return null;
+    }
+    const last4 = this.extractCardFromText(text);
+    if (!last4) {
+      this.toast('Qog‘ozda karta raqami topilmadi — butun chekni kadrga oling');
+      return null;
+    }
+    try {
+      const d = await vmApi('/api/office/cheks/update', {
+        method: 'POST',
+        body: JSON.stringify({
+          id: item.id,
+          fromOcr: true,
+          ocrText: text
+        })
+      });
+      if (d.item) {
+        this.applyItems([d.item].concat(Array.isArray(d.items) ? d.items : []));
+        if (d.item.cardMatch === 'mismatch') {
+          this.toast('⚠ OCR: chek kartasi park bilan mos emas!');
+        } else if (d.item.cardMatch === 'ok') {
+          this.toast('✓ OCR: chek kartasi park bilan mos');
+        } else {
+          this.toast('OCR: karta o‘qildi •••• ' + String(d.item.cardLast4 || last4));
+        }
+        return d.item;
+      }
+    } catch (e) {
+      this.toast((e && e.message) || 'OCR karta saqlanmadi');
+    }
+    return null;
   },
 
   preferRow(old, neu) {
@@ -1274,25 +1406,18 @@ const VMCheks = {
     const fleet4 = String(r.fleetCardLast4 || r.cardExpectedLast4 || '').trim();
     const fleetMask = String(r.fleetCard || r.cardExpected || (fleet4 ? ('•••• ' + fleet4) : '')).trim();
     const paperCardHint = fleet4
-      ? `Park kartasi (solishtirish): <b>•••• ${this.esc(fleet4)}</b>. Qog‘ozdagi raqam boshqacha bo‘lsa — shu yerga yozing, tizim ogohlantiradi.`
-      : `Parkda karta yo‘q — baribir <b>qog‘ozdagi</b> 4 raqamni yozing. Keyin Boshqaruvga park kartasini kiriting.`;
-    // Muhim: park kartasini AVTO qo‘ymaymiz — faqat qog‘ozdagi raqam (sherik kartasi ushlansin)
+      ? `Park (solishtirish): <b>•••• ${this.esc(fleet4)}</b>. Qo‘lda raqam yozilmaydi — faqat qog‘oz OCR.`
+      : `Parkda karta yo‘q — baribir qog‘ozdan OCR o‘qiydi. Keyin Boshqaruvga park kartasini kiriting.`;
+    // Qo‘lda yozish YO‘Q (cheating). Faqat OCR / OFD.
     const cardEditFields = ofdLocked
-      ? `<p style="margin:0;color:#0f7a3e;font-size:12px;font-weight:700">OFD dan kelgan karta o‘zgartirilmaydi (haqiqiy chek).</p>`
-      : `<p>OFD karta bermadi. <b>Qog‘oz chekdagi</b> oxirgi 4 raqamni yozing — haydovchi kartasi emas.</p>
-         <p style="margin:6px 0 0;font-size:12px;color:#7a4700">${paperCardHint}</p>
-         <label>Qog‘ozdagi oxirgi 4 raqam</label>
-         <input type="text" id="chek-manual-card" inputmode="numeric" maxlength="24" autocomplete="off" placeholder="masalan 8405" value="">
-         <label>Karta turi</label>
-         <select id="chek-manual-cardtype">
-           <option value="HUMO"${cTypeVal === 'HUMO' ? ' selected' : ''}>HUMO</option>
-           <option value="UZCARD"${cTypeVal === 'UZCARD' ? ' selected' : ''}>UZCARD</option>
-           <option value="VISA"${cTypeVal === 'VISA' ? ' selected' : ''}>VISA</option>
-           <option value="Mastercard"${cTypeVal === 'MASTERCARD' ? ' selected' : ''}>Mastercard</option>
-         </select>
-         <button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save">Qog‘oz kartasini saqlash</button>`;
+      ? `<p style="margin:0;color:#0f7a3e;font-size:12px;font-weight:700">OFD dan kelgan karta o‘zgartirilmaydi.</p>`
+      : `<p>OFD karta bermadi. <b>Qog‘oz chek suratidan</b> avtomatik o‘qiladi — raqam yozib bo‘lmaydi.</p>
+         <p style="margin:6px 0 8px;font-size:12px;color:#7a4700">${paperCardHint}</p>
+         <input type="file" id="chek-ocr-file" accept="image/*" capture="environment" hidden>
+         <button type="button" class="btn btn-gold chek-scan-alt" id="chek-ocr-shot">Qog‘ozdan o‘qish (kamera/galereya)</button>
+         <button type="button" class="btn btn-light chek-scan-alt" id="chek-ocr-retry" style="margin-top:6px">Oxirgi skaner suratini qayta o‘qish</button>`;
     const manual = forPreview ? '' : (r.ofdOk ? `<details class="chek-p-manual"${this.needsCard(r) && !ofdLocked ? ' open' : ''}>
-      <summary>Karta nazorati (qog‘oz)</summary>
+      <summary>Karta nazorati (OCR)</summary>
       ${cardEditFields}
     </details>` : `<details class="chek-p-manual" ${badTerm || kind === 'wait' ? 'open' : ''}>
       <summary>OFD kechiksa — FM ni qayta yozish / summa</summary>
@@ -1303,6 +1428,7 @@ const VMCheks = {
       <label>Stansiya nomi</label>
       <input type="text" id="chek-manual-mer" placeholder="Zapravka nomi" value="${this.esc(r.merchant || '')}">
       ${cardEditFields}
+      <button type="button" class="btn btn-gold chek-scan-alt" id="chek-manual-save" style="margin-top:8px">Summani saqlash</button>
     </details>`);
     const noCard = this.needsCard(r);
     const mismatch = r.cardMatch === 'mismatch';
@@ -1310,19 +1436,20 @@ const VMCheks = {
     let cardValStr = '';
     if (cardStr) {
       const srcLabel = r.cardSource === 'ofd' ? ' (OFD)'
-        : (r.cardSource === 'manual' ? ' (qog‘oz)'
-          : (r.cardSource === 'fleet' ? ' (eski park tasdiq)' : ''));
+        : (r.cardSource === 'ocr' ? ' (qog‘oz OCR)'
+          : (r.cardSource === 'manual' ? ' (eski qo‘lda)'
+            : (r.cardSource === 'fleet' ? ' (eski park)' : '')));
       cardValStr = (r.cardType ? r.cardType + ' · ' : '') + cardStr + srcLabel;
     } else if (r.cardType) {
-      cardValStr = r.cardType + ' · qog‘ozdan kiriting ⚠';
+      cardValStr = r.cardType + ' · OCR kutilmoqda ⚠';
     } else {
-      cardValStr = 'qog‘ozdan kiriting ⚠';
+      cardValStr = 'OCR kutilmoqda ⚠';
     }
     let cardAlertHtml = this.cardMatchBadge(r) || '';
     if (mismatch) {
-      cardAlertHtml = `<div class="chek-card-alert bad">⚠ <b>Boshqa karta!</b> Chek/qog‘oz: ${this.esc(cardStr || ('•••• ' + (r.cardLast4 || '')))} · Park: ${this.esc(fleetMask || '—')}. Sherik yoki boshqa kartadan to‘langan bo‘lishi mumkin.</div>`;
+      cardAlertHtml = `<div class="chek-card-alert bad">⚠ <b>Boshqa karta!</b> Chek/OCR: ${this.esc(cardStr || ('•••• ' + (r.cardLast4 || '')))} · Park: ${this.esc(fleetMask || '—')}. Sherik yoki boshqa kartadan to‘langan bo‘lishi mumkin.</div>`;
     } else if (noCard) {
-      cardAlertHtml = `<div class="chek-card-alert">OFD karta raqamini bermadi. <b>Qog‘oz chekdagi</b> oxirgi 4 raqamni pastdan yozing${fleet4 ? ' va park (<b>•••• ' + this.esc(fleet4) + '</b>) bilan solishtiramiz' : ''}. Park kartasini avtomatik qo‘ymaymiz.</div>`;
+      cardAlertHtml = `<div class="chek-card-alert">OFD karta bermadi. Tizim <b>qog‘oz suratidan</b> o‘qiydi (qo‘lda yozish yo‘q)${fleet4 ? ' · park: <b>•••• ' + this.esc(fleet4) + '</b>' : ''}. Pastdan «Qog‘ozdan o‘qish» yoki QR ni butun chek bilan qayta skanerlang.</div>`;
     }
 
     const ofdLink = this.ofdLinkOf(r);
@@ -1609,6 +1736,13 @@ const VMCheks = {
       paper._vmChekBound = true;
       paper.addEventListener('click', (e) => {
         if (e.target && e.target.id === 'chek-manual-save') this.saveManual();
+        if (e.target && e.target.id === 'chek-ocr-shot') {
+          const inp = document.getElementById('chek-ocr-file');
+          if (inp) inp.click();
+        }
+        if (e.target && e.target.id === 'chek-ocr-retry') {
+          this.retryOcrFromLastShot();
+        }
         if (e.target && e.target.id === 'chek-retry-fm') {
           const row = this.paperItem || {};
           this.closePaper();
@@ -1620,7 +1754,6 @@ const VMCheks = {
           if (rno && row.receiptNo) rno.value = String(row.receiptNo);
           if (fb && row.fiscalSign) fb.value = String(row.fiscalSign);
           if (when && row.paidAt) when.value = String(row.paidAt);
-          // Noto‘g‘ri eslab qolingan terminalni qayta qo‘ymaymiz — foydalanuvchi FM yozadi
           if (term) {
             term.value = '';
             term.focus();
@@ -1628,10 +1761,10 @@ const VMCheks = {
           this.setManualStatus('Qog‘ozdagi FM (14 belgi, LG…/VG…/YZ…) ni yozing — Chek № va FB saqlangan', 'busy');
         }
       });
-      paper.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' && e.target && e.target.id === 'chek-manual-card') {
-          e.preventDefault();
-          this.saveManual();
+      paper.addEventListener('change', (e) => {
+        if (e.target && e.target.id === 'chek-ocr-file' && e.target.files && e.target.files[0]) {
+          this.ocrFromFile(e.target.files[0]);
+          e.target.value = '';
         }
       });
     }
@@ -2316,7 +2449,14 @@ const VMCheks = {
           experimentalFeatures: { useBarCodeDetectorIfSupported: true },
           videoConstraints: this.scanVideoConstraints(camId)
         };
-        const onOk = (text) => { this.onQr(text); };
+        const onOk = (text) => {
+          try {
+            const vid = host && host.querySelector('video');
+            const shot = this.captureVideoShot(vid);
+            if (shot) this._lastPaperDataUrl = shot;
+          } catch (_e) {}
+          this.onQr(text);
+        };
         try {
           await this.scanner.start(camId || { facingMode: 'environment' }, box, onOk, () => {});
         } catch (e1) {
@@ -2379,6 +2519,10 @@ const VMCheks = {
           const found = await this.decodeFrameQr(this.nativeVideo, null);
           if (found) {
             if (this._lastQrLoc) this.snapScanFrameToQr(this.nativeVideo, host, this._lastQrLoc);
+            try {
+              const shot = this.captureVideoShot(this.nativeVideo);
+              if (shot) this._lastPaperDataUrl = shot;
+            } catch (_e) {}
             this._scanBusy = false;
             this.onQr(found);
             return;
@@ -2450,6 +2594,10 @@ const VMCheks = {
           const found = await this.decodeFrameQr(this.nativeVideo, null);
           if (found) {
             if (this._lastQrLoc) this.snapScanFrameToQr(this.nativeVideo, host, this._lastQrLoc);
+            try {
+              const shot = this.captureVideoShot(this.nativeVideo);
+              if (shot) this._lastPaperDataUrl = shot;
+            } catch (_e) {}
             this._scanBusy = false;
             this.onQr(found);
             return;
@@ -2521,6 +2669,10 @@ const VMCheks = {
     this.setStatus('Rasm o‘qilmoqda…', 'busy');
     try {
       await this.stopCamera();
+      try {
+        const shot = await this.fileToDataUrl(file);
+        if (shot) this._lastPaperDataUrl = shot;
+      } catch (_e) {}
       let text = '';
       try {
         await this.loadLib();
@@ -2889,28 +3041,47 @@ const VMCheks = {
     this.flash();
     this.beep();
     this.pingLive(draft);
+    const paperShot = this._lastPaperDataUrl || '';
     try {
       await this.closeScan();
       // draft.qr = skanerdan kelgan asl OFD havola
       this.openPaper(Object.assign({ id: 'tmp_scan', qr: raw, qrSource: 'scan' }, draft), true, false);
+      let ocrText = '';
+      // OFD kechiksa ham OCR matnini skaner bilan yuboramiz
+      if (paperShot) {
+        try {
+          ocrText = await this.ocrPaperText(paperShot);
+        } catch (_e) {}
+      }
+      const scanBody = { plate: this.openPlate, qr: raw, qrSource: 'scan' };
+      if (ocrText) {
+        scanBody.ocrText = ocrText;
+        scanBody.fromOcr = true;
+      }
       const d = await vmApi('/api/office/cheks/scan', {
         method: 'POST',
-        body: JSON.stringify({ plate: this.openPlate, qr: raw, qrSource: 'scan' }),
-        timeoutMs: 12000
+        body: JSON.stringify(scanBody),
+        timeoutMs: 20000
       });
       if (d.item) this.applyItems([d.item].concat(Array.isArray(d.items) ? d.items : []));
       else if (Array.isArray(d.items)) this.applyItems(d.items);
       this.render();
       if (d.item) {
+        let item = d.item;
+        // OFD kartani bermasa — OCR qayta urinish (skaner suratidan)
+        if (this.needsCard(item) && paperShot && !item.cardLast4) {
+          const ocrItem = await this.applyOcrCardToItem(item, paperShot);
+          if (ocrItem) item = ocrItem;
+        }
         const keep = this.paperItem && (
           String(this.paperItem.id) === 'tmp_scan' ||
-          String(this.paperItem.id) === String(d.item.id)
+          String(this.paperItem.id) === String(item.id)
         );
         if (keep) {
-          this.openPaper(d.item, true, !!d.duplicate);
+          this.openPaper(item, true, !!d.duplicate);
           this.refreshOfd(true);
         } else {
-          this.highlightId = d.item.id;
+          this.highlightId = item.id;
           this.render();
           this.kickPending();
         }
@@ -2928,6 +3099,44 @@ const VMCheks = {
     }
   },
 
+  async retryOcrFromLastShot() {
+    const item = this.paperItem;
+    if (!item || !item.id || String(item.id).indexOf('tmp') === 0) {
+      this.toast('Avval chek saqlansin');
+      return;
+    }
+    if (!this._lastPaperDataUrl) {
+      this.toast('Oxirgi surat yo‘q — «Qog‘ozdan o‘qish» bilan yangi rasm oling');
+      return;
+    }
+    const updated = await this.applyOcrCardToItem(item, this._lastPaperDataUrl);
+    if (updated) {
+      this.paperItem = updated;
+      this.openPaper(updated, this.paperFromScan, this.paperDup);
+      this.render();
+    }
+  },
+
+  async ocrFromFile(file) {
+    const item = this.paperItem;
+    if (!item || !item.id || String(item.id).indexOf('tmp') === 0) {
+      this.toast('Avval chek saqlansin');
+      return;
+    }
+    const dataUrl = await this.fileToDataUrl(file);
+    if (!dataUrl) {
+      this.toast('Rasm o‘qilmadi');
+      return;
+    }
+    this._lastPaperDataUrl = dataUrl;
+    const updated = await this.applyOcrCardToItem(item, dataUrl);
+    if (updated) {
+      this.paperItem = updated;
+      this.openPaper(updated, this.paperFromScan, this.paperDup);
+      this.render();
+    }
+  },
+
   async refreshOfd(silent) {
     const id = this.paperItem && this.paperItem.id;
     if (!id || String(id).indexOf('tmp') === 0) return;
@@ -2941,17 +3150,22 @@ const VMCheks = {
       if (d.item) this.applyItems([d.item].concat(Array.isArray(d.items) ? d.items : []));
       else if (Array.isArray(d.items)) this.applyItems(d.items);
       if (d.item) {
+        let item = d.item;
+        if (this.needsCard(item) && this._lastPaperDataUrl && !item.cardLast4) {
+          const ocrItem = await this.applyOcrCardToItem(item, this._lastPaperDataUrl);
+          if (ocrItem) item = ocrItem;
+        }
         const stillOpen = this.paperItem && String(this.paperItem.id) === key;
         if (stillOpen) {
           const was = this.paperItem.ofdOk;
-          this.paperItem = d.item;
-          this.openPaper(d.item, this.paperFromScan, this.paperDup);
-          if (!silent) this.toast(d.item.ofdOk ? 'OFD dan to‘liq chek keldi' : (d.item.ofdNote || 'Hali shakllanmoqda'));
-          else if (d.item.ofdOk && !was) {
+          this.paperItem = item;
+          this.openPaper(item, this.paperFromScan, this.paperDup);
+          if (!silent) this.toast(item.ofdOk ? 'OFD dan to‘liq chek keldi' : (item.ofdNote || 'Hali shakllanmoqda'));
+          else if (item.ofdOk && !was) {
             this.beep();
             this.toast('OFD dan to‘liq chek keldi');
           }
-        } else if (d.item.ofdOk && !this.scanning) {
+        } else if (item.ofdOk && !this.scanning) {
           this.highlightId = d.item.id;
         }
       }
@@ -3006,8 +3220,6 @@ const VMCheks = {
     const id = this.paperItem && this.paperItem.id;
     const amt = document.getElementById('chek-manual-amt');
     const mer = document.getElementById('chek-manual-mer');
-    const cardInp = document.getElementById('chek-manual-card');
-    const cardTypeSel = document.getElementById('chek-manual-cardtype');
     if (!id || String(id).indexOf('tmp') === 0) {
       this.toast('Avval chek saqlansin');
       return;
@@ -3015,17 +3227,7 @@ const VMCheks = {
     const body = { id };
     if (mer) body.merchant = mer.value;
     if (amt && String(amt.value).trim()) body.amount = amt.value;
-    if (cardInp) {
-      const rawCard = String(cardInp.value || '').trim();
-      const digits = rawCard.replace(/\D/g, '');
-      if (!digits || digits.length < 4) {
-        this.toast('Qog‘ozdagi karta oxirgi 4 raqamini yozing');
-        try { cardInp.focus(); } catch (_e) {}
-        return;
-      }
-      body.cardNumber = rawCard;
-    }
-    if (cardTypeSel && cardTypeSel.value) body.cardType = cardTypeSel.value;
+    // Karta qo‘lda yuborilmaydi — faqat OCR
     try {
       const d = await vmApi('/api/office/cheks/update', {
         method: 'POST',
@@ -3036,17 +3238,9 @@ const VMCheks = {
       if (d.item) {
         this.paperItem = d.item;
         this.openPaper(d.item, this.paperFromScan, this.paperDup);
-        if (d.item.cardMatch === 'mismatch') {
-          this.toast('⚠ Chekdagi karta park kartasiga mos emas!');
-        } else if (d.item.cardMatch === 'ok') {
-          this.toast('✓ Chek kartasi park bilan mos');
-        } else {
-          this.toast('Chek yangilandi');
-        }
-      } else {
-        this.toast('Chek yangilandi');
       }
       this.render();
+      this.toast('Chek yangilandi');
     } catch (e) {
       this.toast(e.message || 'Saqlanmadi');
     }
