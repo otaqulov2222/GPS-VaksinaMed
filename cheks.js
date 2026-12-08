@@ -805,11 +805,20 @@ const VMCheks = {
     return null;
   },
 
+  hasOfdGps(r) {
+    if (!r) return false;
+    const lat = Number(r.ofdLat);
+    const lng = Number(r.ofdLng);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng)) return false;
+    if (Math.abs(lat) < 0.5 && Math.abs(lng) < 0.5) return false;
+    return lat >= 37 && lat <= 46 && lng >= 55 && lng <= 74;
+  },
+
   preferRow(old, neu) {
     if (!old) return neu;
     if (!neu) return old;
     const out = Object.assign({}, old, neu);
-    const keys = ['amount', 'merchant', 'inn', 'items', 'address', 'cardType', 'cardNumber', 'cardLast4', 'cardSource', 'fleetCard', 'fleetCardLast4', 'cardMatch', 'cardExpected', 'cardExpectedLast4', 'ofdLat', 'ofdLng', 'payMethod', 'kkmName', 'vatTotal', 'cardTotal', 'cashTotal', 'qr', 'terminalId', 'receiptNo', 'plate'];
+    const keys = ['amount', 'merchant', 'inn', 'items', 'address', 'cardType', 'cardNumber', 'cardLast4', 'cardSource', 'fleetCard', 'fleetCardLast4', 'cardMatch', 'cardExpected', 'cardExpectedLast4', 'payMethod', 'kkmName', 'vatTotal', 'cardTotal', 'cashTotal', 'qr', 'terminalId', 'receiptNo', 'plate'];
     keys.forEach((k) => {
       const nv = neu[k];
       const ov = old[k];
@@ -817,6 +826,21 @@ const VMCheks = {
       const filled = ov != null && ov !== '' && !(Array.isArray(ov) && !ov.length);
       if (empty && filled) out[k] = ov;
     });
+    const neuGps = this.hasOfdGps(neu);
+    const oldGps = this.hasOfdGps(old);
+    if (neuGps) {
+      out.ofdLat = neu.ofdLat;
+      out.ofdLng = neu.ofdLng;
+      if (neu.ofdGpsSource) out.ofdGpsSource = neu.ofdGpsSource;
+    } else if (oldGps) {
+      out.ofdLat = old.ofdLat;
+      out.ofdLng = old.ofdLng;
+      if (old.ofdGpsSource) out.ofdGpsSource = old.ofdGpsSource;
+    } else {
+      out.ofdLat = null;
+      out.ofdLng = null;
+      delete out.ofdGpsSource;
+    }
     if (old.ofdOk && !neu.ofdOk) {
       out.ofdOk = true;
       out.ofdPending = false;
@@ -1499,6 +1523,7 @@ const VMCheks = {
       <div class="chek-p-row"><span>Mashina</span><b>${this.esc(r.plate || '')}</b></div>
       <div class="chek-p-row"><span>Haydovchi</span><b>${this.esc(d.shortName || d.fullName || '—')}</b></div>
       <div class="chek-p-row"><span>STIR</span><b>${this.esc(r.inn || '—')}</b></div>
+      ${r.address ? `<div class="chek-p-row"><span>Manzil</span><b>${this.esc(r.address)}</b></div>` : ''}
       <div class="chek-p-row"><span>Terminal</span><b>${this.esc(r.terminalId || '—')}</b></div>
       ${r.kkmName ? `<div class="chek-p-row"><span>KKM</span><b>${this.esc(r.kkmName)}</b></div>` : ''}
       <div class="chek-p-row"><span>Chek №</span><b>${this.esc(r.receiptNo || '—')}</b></div>
@@ -1506,7 +1531,7 @@ const VMCheks = {
       <div class="chek-p-row${cardRowClass}"><span>Karta (chek)</span><b>${this.esc(cardValStr)}</b></div>
       ${fleetMask ? `<div class="chek-p-row"><span>Park kartasi</span><b>${this.esc(fleetMask)}</b></div>` : ''}
       ${cardAlertHtml}
-      ${(r.ofdLat != null && r.ofdLng != null) ? `<div class="chek-p-row"><span>Zapravka GPS</span><b><a href="https://maps.google.com/?q=${encodeURIComponent(r.ofdLat + ',' + r.ofdLng)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1;text-decoration:underline">${this.esc(Number(r.ofdLat).toFixed(5) + ', ' + Number(r.ofdLng).toFixed(5))}</a></b></div>` : ''}
+      ${this.hasOfdGps(r) ? `<div class="chek-p-row"><span>Zapravka GPS</span><b><a href="https://maps.google.com/?q=${encodeURIComponent(r.ofdLat + ',' + r.ofdLng)}" target="_blank" rel="noopener noreferrer" style="color:#0369a1;text-decoration:underline">${this.esc(Number(r.ofdLat).toFixed(5) + ', ' + Number(r.ofdLng).toFixed(5))}</a></b></div>` : (r.address ? `<div class="chek-p-row"><span>Zapravka GPS</span><b style="color:#92400e">Manzil bor · GPS aniqlanmoqda</b></div>` : '')}
       <div class="chek-pill ${kind}" style="margin:12px auto 0;">${this.esc(this.ofdLabel(r))}</div>
       ${qr}
       ${warn}${saved}${manual}`;
@@ -1797,6 +1822,13 @@ const VMCheks = {
     });
   },
 
+  needsOfdPlace(x) {
+    if (!x || !x.ofdOk) return false;
+    const noAddr = !String(x.address || '').trim();
+    const noGps = !this.hasOfdGps(x);
+    return noAddr || noGps;
+  },
+
   kickPending(forcePlate) {
     if (this._kickBusy) return;
     const now = Date.now();
@@ -1804,7 +1836,10 @@ const VMCheks = {
     const plate = forceAll ? '' : forcePlate;
     if (!forcePlate && this._kickAt && now - this._kickAt < 2500) return;
     const openKey = this.plateKey(plate || this.openPlate);
-    const pending = this.items.filter((x) => x && x.id && String(x.id).indexOf('tmp') !== 0 && !x.ofdOk);
+    const pending = this.items.filter((x) => {
+      if (!x || !x.id || String(x.id).indexOf('tmp') === 0) return false;
+      return !x.ofdOk || this.needsOfdPlace(x);
+    });
     pending.sort((a, b) => {
       const ap = openKey && this.plateKey(a.plate) === openKey ? 0 : 1;
       const bp = openKey && this.plateKey(b.plate) === openKey ? 0 : 1;
@@ -2981,7 +3016,10 @@ const VMCheks = {
   },
 
   watchPendingPaper() {
-    if (!this.paperItem || this.paperItem.ofdOk) {
+    const row = this.paperItem;
+    const needAmount = row && !row.ofdOk;
+    const needPlace = row && this.needsOfdPlace(row);
+    if (!row || (!needAmount && !needPlace)) {
       if (this.pendingTimer) {
         clearTimeout(this.pendingTimer);
         this.pendingTimer = null;
@@ -2989,21 +3027,33 @@ const VMCheks = {
       this._watchId = '';
       return;
     }
-    const id = String(this.paperItem.id || '');
-    if (this.pendingTimer && this._watchId === id) return;
+    const id = String(row.id || '');
+    const watchKey = id + ':' + (needAmount ? 'a' : '') + (needPlace ? 'p' : '');
+    if (this.pendingTimer && this._watchId === watchKey) return;
     if (this.pendingTimer) {
       clearTimeout(this.pendingTimer);
       this.pendingTimer = null;
     }
-    this._watchId = id;
+    this._watchId = watchKey;
     this._ofdTries = 0;
     const tick = () => {
-      if (!this.paperItem || this.paperItem.ofdOk || String(this.paperItem.id) !== id) {
+      const cur = this.paperItem;
+      if (!cur || String(cur.id) !== id) {
+        this.pendingTimer = null;
+        return;
+      }
+      const stillNeed = !cur.ofdOk || this.needsOfdPlace(cur);
+      if (!stillNeed) {
         this.pendingTimer = null;
         return;
       }
       this.refreshOfd(true);
       this._ofdTries = (this._ofdTries || 0) + 1;
+      // Manzil/GPS uchun 2–3 marta yetarli; keyin to‘xtaydi
+      if (cur.ofdOk && this._ofdTries >= 3 && this.needsOfdPlace(cur)) {
+        this.pendingTimer = null;
+        return;
+      }
       const wait = this._ofdTries < 8 ? 2500 : 15000;
       this.pendingTimer = setTimeout(tick, wait);
     };

@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m170"
+VM_BUILD = "m171"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -3018,9 +3018,27 @@ class OfficeStore:
                     row["cardExpectedSource"] = "fleet"
             except Exception:
                 pass
-        if ofd.get("ofdLat") is not None and ofd.get("ofdLng") is not None:
+        # GPS: faqat haqiqiy nuqta. OFD "0.0" ni saqlamaymiz; manzildan geocode qilinganini olamiz.
+        if chekmod.valid_ofd_coords(ofd.get("ofdLat"), ofd.get("ofdLng")):
             row["ofdLat"] = ofd.get("ofdLat")
             row["ofdLng"] = ofd.get("ofdLng")
+            if ofd.get("ofdGpsSource"):
+                row["ofdGpsSource"] = ofd.get("ofdGpsSource")
+        else:
+            if not chekmod.valid_ofd_coords(row.get("ofdLat"), row.get("ofdLng")):
+                row["ofdLat"] = None
+                row["ofdLng"] = None
+                row.pop("ofdGpsSource", None)
+            if row.get("address") and not chekmod.valid_ofd_coords(row.get("ofdLat"), row.get("ofdLng")):
+                try:
+                    src = ofd if ofd.get("address") else {"address": row.get("address")}
+                    chekmod.fill_ofd_gps_from_address(src)
+                    if chekmod.valid_ofd_coords(src.get("ofdLat"), src.get("ofdLng")):
+                        row["ofdLat"] = src.get("ofdLat")
+                        row["ofdLng"] = src.get("ofdLng")
+                        row["ofdGpsSource"] = src.get("ofdGpsSource") or "geocode"
+                except Exception:
+                    pass
         if ofd.get("vatTotal") not in (None, ""):
             row["vatTotal"] = ofd.get("vatTotal")
         if ofd.get("ofdOk"):
@@ -3525,10 +3543,11 @@ class OfficeStore:
                     continue
                 if not (r.get("qr") or (r.get("terminalId") and r.get("receiptNo") and r.get("fiscalSign"))):
                     continue
-                missing_gps = r.get("ofdLat") is None or r.get("ofdLng") is None
+                missing_gps = not chekmod.valid_ofd_coords(r.get("ofdLat"), r.get("ofdLng"))
+                missing_address = not str(r.get("address") or "").strip()
                 # OFD dan kelmaguncha qayta so'raymiz (fleet/manual — vaqtincha)
                 missing_card = (str(r.get("cardSource") or "") != "ofd") or (not r.get("cardLast4"))
-                if missing_gps or missing_card or (not r.get("ofdOk")):
+                if missing_gps or missing_address or missing_card or (not r.get("ofdOk")):
                     candidates.append(dict(r))
 
         total_cand = len(candidates)
@@ -3568,12 +3587,12 @@ class OfficeStore:
                     if not ofd:
                         continue
                     had_card = bool(row.get("cardLast4"))
-                    had_gps = row.get("ofdLat") is not None and row.get("ofdLng") is not None
+                    had_gps = chekmod.valid_ofd_coords(row.get("ofdLat"), row.get("ofdLng"))
                     self._apply_ofd_fields(row, ofd)
                     row["ofdRefreshedAt"] = iso_now()
                     if (not had_card) and row.get("cardLast4"):
                         cards_found += 1
-                    if (not had_gps) and row.get("ofdLat") is not None and row.get("ofdLng") is not None:
+                    if (not had_gps) and chekmod.valid_ofd_coords(row.get("ofdLat"), row.get("ofdLng")):
                         gps_found += 1
                     updated += 1
                     changed = True
@@ -3655,10 +3674,11 @@ class OfficeStore:
                     continue
                 if not (r.get("qr") or (r.get("terminalId") and r.get("receiptNo") and r.get("fiscalSign"))):
                     continue
-                missing_gps = r.get("ofdLat") is None or r.get("ofdLng") is None
+                missing_gps = not chekmod.valid_ofd_coords(r.get("ofdLat"), r.get("ofdLng"))
+                missing_address = not str(r.get("address") or "").strip()
                 # OFD dan kelmaguncha qayta so'raymiz (fleet/manual — vaqtincha)
                 missing_card = (str(r.get("cardSource") or "") != "ofd") or (not r.get("cardLast4"))
-                if missing_gps or missing_card or (not r.get("ofdOk")):
+                if missing_gps or missing_address or missing_card or (not r.get("ofdOk")):
                     candidates.append(dict(r))
 
         total_cand = len(candidates)
@@ -3698,12 +3718,12 @@ class OfficeStore:
                     if not ofd:
                         continue
                     had_card = bool(row.get("cardLast4"))
-                    had_gps = row.get("ofdLat") is not None and row.get("ofdLng") is not None
+                    had_gps = chekmod.valid_ofd_coords(row.get("ofdLat"), row.get("ofdLng"))
                     self._apply_ofd_fields(row, ofd)
                     row["ofdRefreshedAt"] = iso_now()
                     if (not had_card) and row.get("cardLast4"):
                         cards_found += 1
-                    if (not had_gps) and row.get("ofdLat") is not None and row.get("ofdLng") is not None:
+                    if (not had_gps) and chekmod.valid_ofd_coords(row.get("ofdLat"), row.get("ofdLng")):
                         gps_found += 1
                     updated += 1
                     changed = True

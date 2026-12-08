@@ -46,6 +46,67 @@ class CheksParseTest(unittest.TestCase):
         self.assertEqual(d["amount"], 72000)
         self.assertEqual(d["payMethod"], "Bank kartasi")
         self.assertEqual(d["items"][0]["name"], "AI-80")
+        self.assertEqual(d["address"], "Toshkent")
+
+    def test_rejects_zero_ofd_gps(self):
+        d = cheks.parse_ofd_payment({
+            "data": {
+                "cashTotal": 0,
+                "cardTotal": 85300,
+                "tin": "300467099",
+                "extraInfo": {
+                    "companyName": "MAROTRANS",
+                    "address": "Toshkent shahri, Bektemir tumani, Oltintopgan kuchasi, 2 a-uy",
+                    "paymentType": 2,
+                    "latitude": "0.0",
+                    "longitude": "0.0",
+                },
+                "paymentDetails": [{"name": "Gaz metan", "amount": 14.965, "price": 85300}],
+            }
+        })
+        self.assertEqual(d["address"][:20], "Toshkent shahri, Bek")
+        self.assertIsNone(d["ofdLat"])
+        self.assertIsNone(d["ofdLng"])
+        self.assertFalse(cheks.valid_ofd_coords(0.0, 0.0))
+        self.assertTrue(cheks.valid_ofd_coords(41.224156, 69.316800))
+
+    def test_address_query_variants(self):
+        vs = cheks.ofd_address_query_variants(
+            "Toshkent shahri, Bektemir tumani, Bektemir MFY, Oltintopgan kuchasi, 2 a-uy"
+        )
+        self.assertTrue(any(v == "Oltintopgan, Bektemir, Toshkent" for v in vs))
+        self.assertTrue(any("Oltintopgan" in v and "Bektemir" in v for v in vs))
+        # Ko‘cha variantlari tuman-only dan oldin
+        street_i = next(i for i, v in enumerate(vs) if v == "Oltintopgan, Bektemir, Toshkent")
+        district_i = next(i for i, v in enumerate(vs) if v.startswith("Bektemir tumani"))
+        self.assertLess(street_i, district_i)
+
+    def test_prefer_drops_zero_gps(self):
+        old = {"id": "a", "ofdLat": 0.0, "ofdLng": 0.0, "address": ""}
+        neu = {
+            "id": "a",
+            "ofdLat": None,
+            "ofdLng": None,
+            "address": "Bektemir, Toshkent",
+            "ofdOk": True,
+        }
+        m = cheks.prefer_chek_row(old, neu)
+        self.assertIsNone(m["ofdLat"])
+        self.assertEqual(m["address"], "Bektemir, Toshkent")
+
+    def test_public_hides_zero_gps(self):
+        pub = cheks.public_chek_row({
+            "id": "x",
+            "ofdOk": True,
+            "amount": 85300,
+            "address": "Bektemir",
+            "ofdLat": 0.0,
+            "ofdLng": 0.0,
+            "ofdNote": "",
+        })
+        self.assertIsNone(pub["ofdLat"])
+        self.assertIsNone(pub["ofdLng"])
+        self.assertEqual(pub["address"], "Bektemir")
 
     def test_card_type_code(self):
         d = cheks.parse_ofd_payment({

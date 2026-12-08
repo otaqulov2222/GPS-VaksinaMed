@@ -30,6 +30,171 @@ FLEET_TERMINAL_SEEDS = (
     "VG544170049533",  # DADANUR va boshqa VG
 )
 
+# OFD ko‘pincha latitude/longitude = "0.0" beradi (KKM GPS yo‘q).
+# Soliq sahifasi xarita uchun manzildan geocode qiladi — biz ham shunday.
+_GEO_CACHE = {}
+_GEO_LOCK = None
+_GEO_LAST_TS = 0.0
+
+
+def _geo_lock():
+    global _GEO_LOCK
+    if _GEO_LOCK is None:
+        import threading
+
+        _GEO_LOCK = threading.Lock()
+    return _GEO_LOCK
+
+
+def valid_ofd_coords(lat, lng):
+    """0.0/0.0 va O‘zbekiston tashqarisidagi nuqtalarni rad etadi."""
+    try:
+        lat_f = float(lat)
+        lng_f = float(lng)
+    except (TypeError, ValueError):
+        return False
+    if abs(lat_f) < 0.5 and abs(lng_f) < 0.5:
+        return False
+    if not (37.0 <= lat_f <= 46.0 and 55.0 <= lng_f <= 74.0):
+        return False
+    return True
+
+
+def ofd_address_query_variants(address):
+    """Nominatim uchun manzil variantlari (to‘liq → soddalashtirilgan)."""
+    addr = str(address or "").strip()
+    if len(addr) < 6:
+        return []
+    out = []
+    seen = set()
+
+    def add(q):
+        q = re.sub(r"\s+", " ", str(q or "").strip(" ,;"))
+        q = re.sub(r"\s*,\s*", ", ", q)
+        key = q.lower()
+        if len(q) < 6 or key in seen:
+            return
+        seen.add(key)
+        out.append(q)
+
+    add(addr)
+    no_house = re.sub(
+        r",?\s*\d+\s*[A-Za-zА-Яа-яЁёЎўҚқҒғҲҳ]?\s*-?\s*(uy|уй|дом|h)\s*$",
+        "",
+        addr,
+        flags=re.I,
+    )
+    add(no_house)
+    no_mfy = re.sub(r",?\s*[^,]*\bMFY\b[^,]*", "", no_house or addr, flags=re.I)
+    add(no_mfy)
+    parts = [p.strip() for p in re.split(r"[,;]", addr) if p.strip()]
+    street = next(
+        (p for p in parts if re.search(r"k[ou]['`ʻ’]?ch|улиц|street|str\b|ko['`]?cha", p, re.I)),
+        "",
+    )
+    district = next((p for p in parts if re.search(r"tuman|район|district", p, re.I)), "")
+    city = next((p for p in parts if re.search(r"shahar|город|toshkent|tashkent|samarqand|samarkand", p, re.I)), "")
+    if not city and re.search(r"toshkent|tashkent", addr, re.I):
+        city = "Toshkent"
+    # Avval ko‘cha (aniqroq), keyin tuman — aks holda faqat Bektemir markazi chiqadi
+    if street and (district or city):
+        add(", ".join([x for x in (street, district, city) if x]))
+        street_core = re.sub(r"\s*k[ou]['`ʻ’]?chasi\s*", "", street, flags=re.I).strip()
+        street_core = re.sub(r"\s*улица\s*", "", street_core, flags=re.I).strip()
+        if street_core:
+            add(", ".join([x for x in (street_core, district, city or "Toshkent") if x]))
+            add(", ".join([x for x in (street_core + " улица", district, city or "Toshkent") if x]))
+            # Qisqa: "Oltintopgan, Bektemir, Toshkent"
+            dist_short = re.sub(r"\s*tumani\s*", "", district or "", flags=re.I).strip() or district
+            city_short = re.sub(r"\s*shahri\s*", "", city or "Toshkent", flags=re.I).strip() or "Toshkent"
+            add(", ".join([street_core, dist_short, city_short]))
+    keep = [
+        p
+        for p in parts
+        if not re.search(r"\bMFY\b", p, re.I)
+        and not re.match(r"^\d+\s*[A-Za-zА-Яа-я]?\s*-?\s*(uy|уй|дом)?\s*$", p, re.I)
+    ]
+    if keep:
+        add(", ".join(keep[:3]))
+        add(", ".join(keep[:2]))
+    if district and city:
+        add(", ".join([district, city]))
+    return out
+
+
+def geocode_address_uz(address, timeout=6):
+    """OFD manzilidan lat/lng (Nominatim). Natija cache qilinadi."""
+    global _GEO_LAST_TS
+    addr = str(address or "").strip()
+    if len(addr) < 6:
+        return None, None
+    cache_key = addr.lower()
+    if cache_key in _GEO_CACHE:
+        return _GEO_CACHE[cache_key]
+
+    variants = ofd_address_query_variants(addr)
+    hit = (None, None)
+    with _geo_lock():
+        if cache_key in _GEO_CACHE:
+            return _GEO_CACHE[cache_key]
+        for q in variants:
+            wait = 1.05 - (time.time() - _GEO_LAST_TS)
+            if wait > 0:
+                time.sleep(min(wait, 1.2))
+            params = urllib.parse.urlencode(
+                {
+                    "format": "jsonv2",
+                    "q": q,
+                    "countrycodes": "uz",
+                    "accept-language": "uz,ru,en",
+                    "limit": "1",
+                }
+            )
+            req = urllib.request.Request(
+                "https://nominatim.openstreetmap.org/search?" + params,
+                headers={
+                    "User-Agent": "VaksinaMed-GPS/1.0 (ofd station geocode)",
+                    "Accept": "application/json",
+                },
+            )
+            try:
+                _GEO_LAST_TS = time.time()
+                with urllib.request.urlopen(req, timeout=timeout, context=_ssl_ctx()) as resp:
+                    rows = json.loads(resp.read().decode("utf-8", "replace") or "[]")
+            except Exception:
+                continue
+            if not isinstance(rows, list) or not rows:
+                continue
+            try:
+                lat_f = float(rows[0].get("lat"))
+                lng_f = float(rows[0].get("lon"))
+            except (TypeError, ValueError, AttributeError):
+                continue
+            if valid_ofd_coords(lat_f, lng_f):
+                hit = (round(lat_f, 6), round(lng_f, 6))
+                break
+        _GEO_CACHE[cache_key] = hit
+    return hit
+
+
+def fill_ofd_gps_from_address(ofd):
+    """OFD 0.0/0.0 bersa — manzildan GPS to‘ldiradi."""
+    if not isinstance(ofd, dict):
+        return ofd
+    if valid_ofd_coords(ofd.get("ofdLat"), ofd.get("ofdLng")):
+        return ofd
+    ofd["ofdLat"] = None
+    ofd["ofdLng"] = None
+    addr = str(ofd.get("address") or "").strip()
+    if not addr:
+        return ofd
+    lat, lng = geocode_address_uz(addr)
+    if lat is not None and lng is not None:
+        ofd["ofdLat"] = lat
+        ofd["ofdLng"] = lng
+        ofd["ofdGpsSource"] = "geocode"
+    return ofd
+
 
 class _TextExtractor(HTMLParser):
     def __init__(self):
@@ -423,7 +588,9 @@ def extract_card_from_text(text):
 
 
 def _manual_hit_rec(parsed, ofd, sign):
-    return {
+    ofd = fill_ofd_gps_from_address(dict(ofd) if isinstance(ofd, dict) else {})
+    gps_ok = valid_ofd_coords(ofd.get("ofdLat"), ofd.get("ofdLng"))
+    rec = {
         "qr": parsed["qr"],
         "terminalId": parsed["terminalId"],
         "receiptNo": parsed["receiptNo"],
@@ -442,8 +609,8 @@ def _manual_hit_rec(parsed, ofd, sign):
         "cardNumber": ofd.get("cardNumber") or "",
         "cardLast4": ofd.get("cardLast4") or "",
         "cardSource": ofd.get("cardSource") or "",
-        "ofdLat": ofd.get("ofdLat"),
-        "ofdLng": ofd.get("ofdLng"),
+        "ofdLat": ofd.get("ofdLat") if gps_ok else None,
+        "ofdLng": ofd.get("ofdLng") if gps_ok else None,
         "vatTotal": ofd.get("vatTotal"),
         "ofdOk": True,
         "ofdPending": False,
@@ -451,6 +618,9 @@ def _manual_hit_rec(parsed, ofd, sign):
         "manualLookup": True,
         "qrSource": "manual",
     }
+    if gps_ok and ofd.get("ofdGpsSource"):
+        rec["ofdGpsSource"] = ofd.get("ofdGpsSource")
+    return rec
 
 
 def lookup_manual_chek(fields, known_terminals=None, timeout=5, max_tries=36):
@@ -709,6 +879,7 @@ def parse_ofd_html(raw_html):
     html = str(raw_html or "")
     out = {
         "merchant": "", "inn": "", "amount": None, "items": [],
+        "address": "",
         "cardNumber": "", "cardLast4": "", "cardSource": "", "cardType": "",
     }
     if not html.strip():
@@ -758,6 +929,15 @@ def parse_ofd_html(raw_html):
     inn = re.search(r"\b(STIR|ИНН|INN)\b\s*[:№]?\s*(\d{9})", text, re.I)
     if inn:
         out["inn"] = inn.group(2)
+
+    if not out.get("address"):
+        maddr = re.search(
+            r"(?:Manzili|Manzil|Адрес|Address)\s*[:\-]?\s*([^\n]{10,220})",
+            text,
+            re.I,
+        )
+        if maddr:
+            out["address"] = re.sub(r"\s+", " ", maddr.group(1)).strip()[:220]
 
     if out["amount"] is None:
         for pat in (
@@ -924,9 +1104,11 @@ def parse_ofd_payment(data):
     try:
         lat_f = float(extra.get("latitude")) if extra.get("latitude") not in (None, "") else None
         lng_f = float(extra.get("longitude")) if extra.get("longitude") not in (None, "") else None
-        if lat_f is not None and lng_f is not None and -90 <= lat_f <= 90 and -180 <= lng_f <= 180:
+        # OFD tez-tez "0.0","0.0" yuboradi — bu haqiqiy GPS emas
+        if valid_ofd_coords(lat_f, lng_f):
             out["ofdLat"] = round(lat_f, 6)
             out["ofdLng"] = round(lng_f, 6)
+            out["ofdGpsSource"] = "ofd"
     except (TypeError, ValueError):
         pass
     vat = _ofd_som(blob.get("vatTotal"))
@@ -1028,6 +1210,11 @@ def public_chek_row(row):
         note,
         out.get("amount"),
     )
+    # Eski saqlangan 0.0/0.0 hech qachon UI ga chiqmasin
+    if not valid_ofd_coords(out.get("ofdLat"), out.get("ofdLng")):
+        out["ofdLat"] = None
+        out["ofdLng"] = None
+        out.pop("ofdGpsSource", None)
     return out
 
 
@@ -1049,13 +1236,30 @@ def prefer_chek_row(old, new):
     out.update(new)
     rich = (
         "amount", "merchant", "inn", "items", "address", "cardType",
-        "cardNumber", "cardLast4", "cardSource", "ofdLat", "ofdLng",
+        "cardNumber", "cardLast4", "cardSource",
         "payMethod", "kkmName", "vatTotal", "cardTotal", "cashTotal",
         "fiscalSign", "qr", "terminalId", "receiptNo", "plate",
     )
     for k in rich:
         if (not _chek_filled(new.get(k))) and _chek_filled(old.get(k)):
             out[k] = old.get(k)
+    # GPS: 0.0/0.0 ni "to‘liq" deb saqlamaymiz
+    new_gps_ok = valid_ofd_coords(new.get("ofdLat"), new.get("ofdLng"))
+    old_gps_ok = valid_ofd_coords(old.get("ofdLat"), old.get("ofdLng"))
+    if new_gps_ok:
+        out["ofdLat"] = new.get("ofdLat")
+        out["ofdLng"] = new.get("ofdLng")
+        if new.get("ofdGpsSource"):
+            out["ofdGpsSource"] = new.get("ofdGpsSource")
+    elif old_gps_ok:
+        out["ofdLat"] = old.get("ofdLat")
+        out["ofdLng"] = old.get("ofdLng")
+        if old.get("ofdGpsSource"):
+            out["ofdGpsSource"] = old.get("ofdGpsSource")
+    else:
+        out["ofdLat"] = None
+        out["ofdLng"] = None
+        out.pop("ofdGpsSource", None)
     if old.get("ofdOk") and not new.get("ofdOk"):
         out["ofdOk"] = True
         out["ofdPending"] = False
@@ -1209,6 +1413,11 @@ def fetch_ofd_details(qr_url, timeout=8, parsed=None, attempts=2):
             api["cardSource"] = "ofd"
             if html_ofd.get("cardType") and not api.get("cardType"):
                 api["cardType"] = html_ofd.get("cardType")
+        if html_ofd.get("address") and not api.get("address"):
+            api["address"] = html_ofd.get("address")
+    # OFD GPS 0.0 bo‘lsa — manzildan geocode (Soliq xaritasi ham shunday)
+    if api.get("ofdOk"):
+        fill_ofd_gps_from_address(api)
     api["ofdNote"] = public_ofd_note(
         bool(api.get("ofdOk")), bool(api.get("ofdPending")),
         api.get("ofdNote") or "", api.get("amount"),
@@ -1274,8 +1483,9 @@ def build_chek_record(qr_raw, extra=None, fetch_ofd=True):
         "cardNumber": ofd.get("cardNumber") or "",
         "cardLast4": ofd.get("cardLast4") or "",
         "cardSource": ofd.get("cardSource") or "",
-        "ofdLat": ofd.get("ofdLat"),
-        "ofdLng": ofd.get("ofdLng"),
+        "ofdLat": ofd.get("ofdLat") if valid_ofd_coords(ofd.get("ofdLat"), ofd.get("ofdLng")) else None,
+        "ofdLng": ofd.get("ofdLng") if valid_ofd_coords(ofd.get("ofdLat"), ofd.get("ofdLng")) else None,
+        "ofdGpsSource": ofd.get("ofdGpsSource") or "",
         "vatTotal": ofd.get("vatTotal"),
         "ofdOk": bool(ofd.get("ofdOk")),
         "ofdPending": bool(ofd.get("ofdPending")),
@@ -1286,6 +1496,8 @@ def build_chek_record(qr_raw, extra=None, fetch_ofd=True):
             ofd.get("amount"),
         ),
     }
+    if not rec["ofdLat"]:
+        rec.pop("ofdGpsSource", None)
     if isinstance(extra, dict):
         if extra.get("qrSource"):
             rec["qrSource"] = str(extra.get("qrSource"))[:20]
