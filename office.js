@@ -120,6 +120,12 @@ const VMOffice = {
             if (d.gps && typeof d.gps === 'object') {
                 this.gpsStatus = d.gps;
             }
+            // Serverdagi kunlarni local tarixga qo'shamiz (kalendar bo'sh ko'rinmasin)
+            if (Array.isArray(this.reportDates) && this.reportDates.length) {
+                this.reportDates.forEach((ds) => {
+                    if (ds && !STATE.history.includes(ds)) STATE.history.push(ds);
+                });
+            }
             this.persistInfo = d.persist || null;
             if (d.fuelNorms && typeof d.fuelNorms === 'object' && Object.keys(d.fuelNorms).length) {
                 STATE.fuelNorms = Object.assign({}, STATE.fuelNorms || {}, d.fuelNorms);
@@ -164,7 +170,24 @@ const VMOffice = {
                 }
             }, 60000);
         }
-        if (STATE.currentDate) await this.loadReportIfNeeded(STATE.currentDate);
+        // Har doim bugungi hisobotni birinchi yuklaymiz — kechikishni kamaytiradi
+        const today = (typeof dateStr === 'function') ? dateStr(new Date()) : null;
+        if (today) {
+            if (!STATE.currentDate) STATE.currentDate = today;
+            await this.loadReportIfNeeded(today, true);
+            if (STATE.currentDate && STATE.currentDate !== today) {
+                await this.loadReportIfNeeded(STATE.currentDate, false);
+            }
+        } else if (STATE.currentDate) {
+            await this.loadReportIfNeeded(STATE.currentDate);
+        }
+        if (typeof setGpsUi === 'function' && this.gpsStatus) {
+            const g = this.gpsStatus;
+            const fetched = Number(g.fetched || g.cars || 0) || 0;
+            if (g.running) setGpsUi('sync', 'Yuklanmoqda');
+            else if (g.configured || g.lastSync || fetched > 0) setGpsUi('on', fetched ? ('Ulangan ' + fetched) : 'Tayyor');
+            if (typeof updateGpsLastSyncUi === 'function') updateGpsLastSyncUi(g.lastSync, g.running, g);
+        }
     },
 
     depCache: {},
@@ -991,9 +1014,13 @@ const VMOffice = {
         });
 
         if (meta) {
+            const todayStr = (typeof dateStr === 'function') ? dateStr(new Date()) : '';
+            const gpsBusy = !!(this.gpsStatus && this.gpsStatus.running);
             meta.textContent = loaded
                 ? `${loaded} mashina · o'rtacha ${avgN.toFixed(1)} ball · ${probs} muammo${this.depSummaryTxt(dateVal)}`
-                : 'Bu kunda ma\'lumot yo\'q';
+                : (gpsBusy || (dateVal === todayStr)
+                    ? 'GPS yuklanmoqda… biroz kuting'
+                    : 'Bu kunda ma\'lumot yo\'q');
         }
         this.ensureDepartures(dateVal);
 

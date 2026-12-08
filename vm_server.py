@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m175"
+VM_BUILD = "m176"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -2550,20 +2550,31 @@ class OfficeStore:
                 data = {}
             token = str(data.get("token") or "")
             user = str(data.get("user") or "")
+            password = str(data.get("password") or "")
             host = normalize_gps_host(data.get("host") or "http://bms1.gpsavto.uz")
-            return {
-                "configured": bool(
-                    host
-                    and (
-                        bool(token)
-                        or (bool(user) and bool(str(data.get("password") or "").strip()))
-                    )
-                ),
-                "host": host,
-                "token": token,
-                "user": user,
-                "password": str(data.get("password") or ""),
-            }
+        # Store bo'sh bo'lsa — env (cron/server) orqali ham configured hisoblansin
+        if not token:
+            token = re.sub(r"\s+", "", os.environ.get("GPS_TOKEN", "")).strip()
+        if not user:
+            user = os.environ.get("GPS_USER", "").strip()
+        if not password:
+            password = os.environ.get("GPS_PASSWORD", "").strip()
+        env_host = os.environ.get("GPS_HOST", "").strip()
+        if env_host and (not data.get("host")):
+            host = normalize_gps_host(env_host)
+        return {
+            "configured": bool(
+                host
+                and (
+                    bool(token)
+                    or (bool(user) and bool(str(password or "").strip()))
+                )
+            ),
+            "host": host,
+            "token": token,
+            "user": user,
+            "password": str(password or ""),
+        }
 
     def gps_config_public(self):
         cfg = self.gps_config_internal()

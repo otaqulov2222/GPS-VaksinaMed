@@ -193,11 +193,11 @@ function loadAll() {
             STATE.gpsConfig = gpsConfigSafe(p.gpsConfig);
             if (p.gpsConfig.password || p.gpsConfig.token) saveAll();
         }
+        // Tarixni tiklaymiz, lekin ochilish sanasini loadAll emas —
+        // har doim bugunga qo‘yamiz (eski avgust/kecha kalendariga qolib ketmasin).
         if (STATE.history.length) {
-            const sorted = [...STATE.history].sort((a,b)=>b.localeCompare(a));
-            STATE.currentDate = sorted[0];
-            const d = new Date(STATE.currentDate);
-            CAL.y = d.getFullYear(); CAL.m = d.getMonth();
+            const sorted = [...STATE.history].sort((a, b) => b.localeCompare(a));
+            STATE._lastCachedDate = sorted[0];
         }
         try {
             STATE.showTrackTelemetry = localStorage.getItem('vm_show_track_tele') === '1';
@@ -3578,10 +3578,10 @@ function hasGpsConfig() {
     return !!((c.token && String(c.token).trim()) || (c.password && String(c.password).trim()));
 }
 
-const GPS_POLL_MS = 45 * 1000;          // holat ~45 soniya
-const GPS_POLL_FAST_MS = 15 * 1000;     // qisman bo'lsa tezroq
-const GPS_NUDGE_MIN_MS = 120 * 1000;    // jim avto-tortish (~2 daqiqa)
-const GPS_STALE_FORCE_MS = 4 * 60 * 1000; // 4 daqiqadan eski — majburiy
+const GPS_POLL_MS = 30 * 1000;          // holat ~30 soniya
+const GPS_POLL_FAST_MS = 8 * 1000;      // bo'sh/qisman — tezroq
+const GPS_NUDGE_MIN_MS = 60 * 1000;     // jim avto-tortish (~1 daqiqa)
+const GPS_STALE_FORCE_MS = 3 * 60 * 1000; // 3 daqiqadan eski — majburiy
 
 function stopGpsAutoSync() {
     if (STATE.gpsAutoTimer) clearInterval(STATE.gpsAutoTimer);
@@ -3651,26 +3651,33 @@ async function nudgeServerGpsSync(status) {
     const st = status || {};
     if (st.running || STATE.gpsSyncBusy || STATE.gpsNudgeBusy) return;
     if (gpsModalOpen() || document.hidden) return;
-    if (!(hasGpsConfig() || st.configured)) return;
+    if (!(hasGpsConfig() || st.configured || st.serverConfigured)) return;
 
     const fetched = Number(st.fetched || st.cars || 0) || 0;
     const total = Number(st.total || 0) || 0;
-    const incomplete = total > 0 && fetched < total;
+    const today = dateStr(new Date());
+    const todayCars = STATE.data[today] ? Object.keys(STATE.data[today]).length : 0;
+    const needToday = todayCars === 0;
+    const incomplete = (total > 0 && fetched < total) || needToday;
     const ts = st.lastSync ? (parseServerTime(st.lastSync)?.getTime() || 0) : 0;
     const ageMs = ts ? (Date.now() - ts) : 1e12;
     const stale = ageMs >= GPS_NUDGE_MIN_MS;
-    const veryStale = ageMs >= GPS_STALE_FORCE_MS;
+    const veryStale = ageMs >= GPS_STALE_FORCE_MS || needToday;
+    // Bugun bo'sh — birinchi ochilishda sync yaqin bo'lsa ham uyg'otamiz
     if (!incomplete && !stale) return;
+    if (needToday && !STATE._gpsBootNudgeDone) {
+        // boot nudge: cooldownni o'tkazib yuboramiz
+    }
 
     const now = Date.now();
     const sinceNudge = STATE.gpsLastNudgeAt ? (now - STATE.gpsLastNudgeAt) : 1e12;
-    const cooldown = veryStale ? 45 * 1000 : GPS_NUDGE_MIN_MS;
-    if (sinceNudge < cooldown) return;
+    const cooldown = veryStale ? 20 * 1000 : GPS_NUDGE_MIN_MS;
+    const skipCooldown = needToday && !STATE._gpsBootNudgeDone;
+    if (!skipCooldown && sinceNudge < cooldown) return;
     STATE.gpsLastNudgeAt = now;
     STATE.gpsNudgeBusy = true;
     try {
-        const today = dateStr(new Date());
-        const dateVal = st.lastDate || st.syncDate || STATE.currentDate || today;
+        const dateVal = today || st.lastDate || st.syncDate || STATE.currentDate;
         const res = await vmApi('/api/office/gps/sync', {
             method: 'POST',
             body: JSON.stringify({
@@ -3680,6 +3687,7 @@ async function nudgeServerGpsSync(status) {
                 auto: true
             })
         });
+        STATE._gpsBootNudgeDone = true;
         if (res && res.busy) {
             STATE.gpsLastNudgeAt = now - cooldown + 30 * 1000;
         }
@@ -3794,7 +3802,7 @@ function updateGpsLastSyncUi(iso, running, extra) {
     if (habit) {
         habit.textContent = total > 0
             ? ('Kunlik odat: avto ' + fetched + '/' + total + ' mashina')
-            : 'Kunlik odat: server har ~2–5 daqiqada avto-yuklaydi';
+            : 'Kunlik odat: ochilganda va har ~1–3 daqiqada avto-yuklaydi';
     }
     const barFill = document.getElementById('gps-sync-bar-fill');
     if (barFill) {
@@ -3839,12 +3847,13 @@ async function pollServerGpsStatus(forceToday) {
         const fetched = Number(d.fetched || d.cars || 0) || 0;
         const total = Number(d.total || 0) || 0;
         updateGpsLastSyncUi(d.lastSync, d.running, d);
+        const serverOk = !!(hasGpsConfig() || d.configured || d.lastSync || fetched > 0);
         if (d.running) {
             setGpsUi('sync', total ? ('Yuklanmoqda ' + fetched + '/' + total) : 'Yuklanmoqda');
         } else if (total > 0 && fetched > 0 && fetched < total) {
             setGpsUi('partial', fetched + '/' + total);
-        } else if (hasGpsConfig() || d.configured) {
-            setGpsUi('on', total ? ('Ulangan ' + fetched + '/' + total) : 'Ulangan');
+        } else if (serverOk) {
+            setGpsUi('on', total ? ('Ulangan ' + fetched + '/' + total) : (d.lastSync ? 'Tayyor' : 'Ulangan'));
         }
 
         // Qisman bo'lsa — tezroq poll
@@ -4808,10 +4817,13 @@ document.addEventListener('DOMContentLoaded', async () => {
     const teleChk = document.getElementById('chk-track-tele');
     if (teleChk) teleChk.checked = !!STATE.showTrackTelemetry;
 
-    // Haydovchini tanlash
+    // Haydovchini tanlash — har ochilishda BUGUNGI sana (eski kalendarga qolmasin)
     if (!STATE.currentCar) STATE.currentCar = DRIVERS[0].car;
-    if (!STATE.currentDate) {
-        STATE.currentDate = dateStr(new Date());
+    {
+        const now = new Date();
+        STATE.currentDate = dateStr(now);
+        CAL.y = now.getFullYear();
+        CAL.m = now.getMonth();
     }
     enableDriverStripWheelScroll();
 
@@ -4838,31 +4850,35 @@ document.addEventListener('DOMContentLoaded', async () => {
     renderCalendar();
     renderDriverTabs();
     refreshUI();
-    setGpsUi(hasGpsConfig() ? 'on' : 'off');
+    {
+        const st0 = (window.VMOffice && VMOffice.gpsStatus) || {};
+        if (hasGpsConfig() || st0.configured || st0.lastSync || Number(st0.fetched || 0) > 0) {
+            setGpsUi(st0.running ? 'sync' : 'on', st0.running ? 'Yuklanmoqda' : 'Tayyor');
+            updateGpsLastSyncUi(st0.lastSync, st0.running, st0);
+        } else {
+            setGpsUi('off');
+        }
+    }
     // Server sync bor — brauzer GPS raqamlarini qayta yozmasin
     if (!window.VMOffice) refreshDayKm(STATE.currentDate);
     
-    // ── Avtomatik GPS (bootstrap dan keyin, UI bloklamasdan) ───────────────
+    // ── Avtomatik GPS (bootstrap dan keyin, kechiktirmasdan) ───────────────
     setTimeout(async () => {
         const todayStr = dateStr(new Date());
         const st = (window.VMOffice && VMOffice.gpsStatus) || {};
-        let serverGps = !!st.configured;
-        updateGpsLastSyncUi(st.lastSync, st.running);
-        if (serverGps || hasGpsConfig()) setGpsUi('on');
-        await pollServerGpsStatus(!STATE.history.length);
-        // Bugun bo'sh/qisman — server cron natijasini kutamiz (Vercel 1-mashina yo'li emas)
+        let serverGps = !!(st.configured || st.lastSync || Number(st.fetched || 0) > 0);
+        updateGpsLastSyncUi(st.lastSync, st.running, st);
+        if (serverGps || hasGpsConfig()) setGpsUi(st.running ? 'sync' : 'on');
+        await pollServerGpsStatus(true);
+        // Bugun bo'sh/qisman — serverni darhol uyg'otamiz
         const todayCars = STATE.data[todayStr] ? Object.keys(STATE.data[todayStr]).length : 0;
         const fleetN = (typeof DRIVERS !== 'undefined' && DRIVERS.length) ? DRIVERS.length : 23;
         if ((serverGps || hasGpsConfig()) && todayCars < fleetN) {
             setGpsUi(todayCars ? 'partial' : 'sync', todayCars ? (todayCars + '/' + fleetN) : 'Yuklanmoqda');
-            showToast(
-                todayCars
-                    ? ('Bugun ' + todayCars + '/' + fleetN + ' — avto-yuklash davom etadi')
-                    : 'Kunlik GPS avto-yuklanmoqda…',
-                'info'
-            );
+            if (!todayCars) {
+                showToast('Kunlik GPS yuklanmoqda…', 'info');
+            }
             await pollServerGpsStatus(true);
-            // Dashboard ochiq — jim rejimda serverni uyg'otamiz (GitHub kechiksa ham)
             try {
                 await nudgeServerGpsSync({
                     configured: serverGps || hasGpsConfig(),
@@ -4875,10 +4891,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             } catch (_) {}
         }
         startGpsAutoSync();
-        if (!hasGpsConfig() && serverGps) {
-            showToast('GPS avto: Vercel cron + Dashboard ochiq bo\'lsa jim yangilash', 'info');
-        }
-    }, 800);
+    }, 50);
 
     // ── Kalendar navigatsiya + Topbar sana / haydovchi navigatsiyasi ──
     document.getElementById('cal-prev')?.addEventListener('click', () => {
