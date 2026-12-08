@@ -196,6 +196,37 @@ class FuelMetaPreserveTests(unittest.TestCase):
             self.office.fuel_meta()["docs"][CAR]["insurance"]["due"], "2027-02-01"
         )
 
+    def test_stale_rev_skips_vehicles(self):
+        self.office.save_fuel_meta(
+            {
+                "vehicles": {
+                    CAR: {"name": "Asosiy Ism", "card": "1111222233334444", "gasNorm": 10}
+                }
+            }
+        )
+        rev = int(self.office.fuel_meta().get("rev") or 0)
+        self.office.save_fuel_meta(
+            {
+                "vehicles": {
+                    CAR: {"name": "Eski Oyna", "card": "9999888877776666", "gasNorm": 99}
+                },
+                "baseRev": max(0, rev - 1),
+            }
+        )
+        rec = self.office.fuel_meta()["vehicles"][CAR]
+        self.assertEqual(rec.get("name"), "Asosiy Ism")
+        self.assertEqual(rec.get("card"), "1111222233334444")
+        self.assertEqual(rec.get("gasNorm"), 10)
+
+    def test_empty_body_is_noop(self):
+        self.office.save_fuel_meta(
+            {"vehicles": {CAR: {"name": "Keep", "gasNorm": 8}}}
+        )
+        rev = int(self.office.fuel_meta().get("rev") or 0)
+        out = self.office.save_fuel_meta({})
+        self.assertEqual(int(out.get("rev") or 0), rev)
+        self.assertEqual(out["vehicles"][CAR]["name"], "Keep")
+
 
 if __name__ == "__main__":
     unittest.main()

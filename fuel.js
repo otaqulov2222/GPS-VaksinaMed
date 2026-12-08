@@ -1522,7 +1522,7 @@ function resolveMetaSections(opts) {
   if (stations) out.push('stations');
   if (firm) out.push('firm');
   if (vehicles) out.push('vehicles');
-  if (!out.length) out.push('vehicles');
+  // Hech narsa dirty emas — default vehicles yozib yubormaymiz
   // Hujjat-only: vehicles qo‘shilmasin (eski oynadagi norma/kartani qaytarmaslik)
   if (docs && !vehicles && !opts.includeVehicles && !STATE.vehiclesDirty) {
     return out.filter((s) => s !== 'vehicles');
@@ -1533,6 +1533,7 @@ function resolveMetaSections(opts) {
 async function saveMeta(opts) {
   opts = opts || {};
   const sections = resolveMetaSections(opts);
+  if (!sections.length) return;
   const want = Object.create(null);
   sections.forEach((s) => { want[s] = true; });
 

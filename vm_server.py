@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m165"
+VM_BUILD = "m166"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -175,8 +175,12 @@ def production_checks():
         return
     if SEED_PASS == DEFAULT_SEED_PASS:
         print(
-            "  [DIQQAT] VM_SEED_PASS default parol — Vercel/Render Environment da kuchli parol qo'ying.\n"
+            "  [DIQQAT] VM_SEED_PASS default parol — server Environment da kuchli parol qo'ying.\n"
             "  Admin Pro login: adminpro"
+        )
+    if SEED_VIEWER_PASS == DEFAULT_SEED_VIEWER_PASS:
+        print(
+            "  [DIQQAT] VM_VIEWER_PASS default — Environment da alohida kuzatuvchi paroli qo'ying."
         )
     if not (os.environ.get("DATABASE_URL") or "").strip():
         plat = "Vercel + Neon" if is_serverless() else "Render"
@@ -186,6 +190,21 @@ def production_checks():
         )
     if is_serverless() and not (os.environ.get("CRON_SECRET") or "").strip():
         print("  [DIQQAT] CRON_SECRET yo'q — Vercel Cron GPS sync himoyasiz bo'ladi.")
+
+
+def _is_default_seed_password(username, password):
+    """Productionda default seed parol bilan kirishni aniqlash."""
+    u = (username or "").strip().lower()
+    p = password or ""
+    if u == SEED_USER.lower() and p == DEFAULT_SEED_PASS and SEED_PASS == DEFAULT_SEED_PASS:
+        return True
+    if (
+        u == SEED_VIEWER_USER.lower()
+        and p == DEFAULT_SEED_VIEWER_PASS
+        and SEED_VIEWER_PASS == DEFAULT_SEED_VIEWER_PASS
+    ):
+        return True
+    return False
 
 
 def _login_rate_ok(ip):
@@ -3598,11 +3617,46 @@ class OfficeStore:
 
     def save_fuel_meta(self, body):
         cur = self.fuel_meta()
+        body = body if isinstance(body, dict) else {}
+        # Bo'sh POST (hech bo'lim yo'q) — rev oshirmasdan no-op
+        has_section = any(
+            k in body
+            for k in (
+                "vehicles",
+                "stations",
+                "firm",
+                "docs",
+                "removeVehicles",
+                "remove_vehicles",
+            )
+        )
+        if not has_section:
+            return cur
+
         before_veh = cur.get("vehicles") if isinstance(cur.get("vehicles"), dict) else {}
         before_docs = cur.get("docs") if isinstance(cur.get("docs"), dict) else {}
         before_veh = {str(k): dict(v) for k, v in before_veh.items() if isinstance(v, dict)}
         before_docs = {str(k): dict(v) for k, v in before_docs.items() if isinstance(v, dict)}
-        if isinstance(body.get("vehicles"), dict):
+
+        # OCC: eski brauzer oynasi vehicles/docs ni qayta yozmasin
+        skip_stale = False
+        try:
+            base_rev = body.get("baseRev")
+            if base_rev is None:
+                base_rev = body.get("metaRev")
+            if base_rev is not None:
+                br = int(base_rev)
+                cr = int(cur.get("rev") or 0)
+                if br >= 0 and cr > 0 and br < cr:
+                    skip_stale = True
+                    print(
+                        "[WARN] fuel:meta stale rev %s < %s — vehicles/docs skip"
+                        % (br, cr)
+                    )
+        except Exception:
+            skip_stale = False
+
+        if isinstance(body.get("vehicles"), dict) and not skip_stale:
             # MERGE (upsert) — to'liq REPLACE emas.
             # Sabab: bir brauzer eski meta bilan saveMonth qilsa yangi haydovchi o'chib ketardi.
             prev = cur.get("vehicles") if isinstance(cur.get("vehicles"), dict) else {}
@@ -3789,22 +3843,9 @@ class OfficeStore:
                 cur["firm"]["mechanic"] = new_mech
         if isinstance(body.get("docs"), dict):
             # Eski brauzer oynasi (stale rev) hujjatlarni qayta yozmasin
-            skip_docs = False
-            try:
-                base_rev = body.get("baseRev")
-                if base_rev is None:
-                    base_rev = body.get("metaRev")
-                if base_rev is not None:
-                    br = int(base_rev)
-                    cr = int(cur.get("rev") or 0)
-                    if br >= 0 and cr > 0 and br < cr:
-                        skip_docs = True
-                        print(
-                            "[WARN] fuel:meta docs skipped — stale rev %s < %s"
-                            % (br, cr)
-                        )
-            except Exception:
-                skip_docs = False
+            skip_docs = skip_stale
+            if skip_docs:
+                print("[WARN] fuel:meta docs skipped — stale rev")
 
             if not skip_docs:
                 allow_empty = bool(
@@ -5353,11 +5394,46 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def client_ip(self):
+        """Proxy orqasida X-Forwarded-For: nginx append qilsa oxirgi yozuv — haqiqiy client."""
         if is_production() or os.environ.get("VM_TRUST_PROXY") == "1":
             fwd = (self.headers.get("X-Forwarded-For") or "").strip()
             if fwd:
-                return fwd.split(",")[0].strip()
+                parts = [p.strip() for p in fwd.split(",") if p.strip()]
+                if parts:
+                    # $proxy_add_x_forwarded_for: client,...,peer — oxirgi ishonchli
+                    return parts[-1]
         return self.client_address[0] if self.client_address else ""
+
+    def same_origin_ok(self):
+        """Brauzer Origin yuborsa Host bilan mosligi (CSRF yumshoq himoya)."""
+        origin = (self.headers.get("Origin") or "").strip()
+        if not origin:
+            return True
+        try:
+            ou = urllib.parse.urlparse(origin)
+            origin_host = (ou.hostname or "").lower()
+        except Exception:
+            return False
+        if not origin_host:
+            return True
+        host_hdr = (self.headers.get("Host") or "").strip()
+        host = host_hdr.split(":")[0].strip().lower()
+        if host and origin_host == host:
+            return True
+        if host and origin_host.removeprefix("www.") == host.removeprefix("www."):
+            return True
+        allowed = (os.environ.get("VM_ALLOWED_ORIGINS") or "").strip()
+        for raw in allowed.split(","):
+            raw = raw.strip()
+            if not raw:
+                continue
+            try:
+                ah = urllib.parse.urlparse(raw if "://" in raw else ("https://" + raw)).hostname
+            except Exception:
+                ah = None
+            if ah and ah.lower() == origin_host:
+                return True
+        return False
 
     def is_https(self):
         proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
@@ -6489,7 +6565,8 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/attendance/qr":
-            sess = self.require_ops_read()
+            # Ofis QR maxfiy — faqat admin (kuzatuvchiga emas)
+            sess = self.require_staff()
             if not sess:
                 return
             if not ATTENDANCE:
@@ -6499,7 +6576,7 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/attendance/qr/image":
-            sess = self.require_ops_read()
+            sess = self.require_staff()
             if not sess:
                 return
             if not ATTENDANCE:
@@ -6519,7 +6596,7 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/users":
-            sess = self.require_ops_read()
+            sess = self.require_staff()
             if not sess:
                 return
             users = STORE.list_users(viewer_role=sess.get("role"))
@@ -6528,7 +6605,7 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             self.send_json({"ok": True, "users": users})
             return
         if path == "/api/sessions":
-            sess = self.require_ops_read()
+            sess = self.require_staff()
             if not sess:
                 return
             self.send_json({
@@ -7119,11 +7196,31 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
         body = self.read_json()
         self._audit_ctx = {"path": path, "body": body if isinstance(body, dict) else {}, "method": "POST"}
 
+        # Cookie sessiyali POST: Origin mos kelmasa CSRF deb rad
+        if path != "/api/login" and not self.same_origin_ok():
+            self.send_json({"ok": False, "error": "Origin ruxsat etilmagan"}, 403)
+            return
+
         if path == "/api/login":
             ip = self.client_ip()
             ok_rl, rl_err = _login_rate_ok(ip)
             if not ok_rl:
                 self.send_json({"ok": False, "error": rl_err}, 429)
+                return
+            # Production: default seed parol — faqat VM_BLOCK_DEFAULT_SEED=1 da blok
+            if (
+                is_production()
+                and os.environ.get("VM_BLOCK_DEFAULT_SEED") == "1"
+                and _is_default_seed_password(body.get("username"), body.get("password"))
+            ):
+                _login_rate_fail(ip)
+                self.send_json(
+                    {
+                        "ok": False,
+                        "error": "Default parol o'chirilgan — VM_SEED_PASS / VM_VIEWER_PASS qo'ying",
+                    },
+                    403,
+                )
                 return
             sess, err = STORE.login(
                 body.get("username"),
@@ -7157,8 +7254,14 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             self.send_json({"ok": True}, clear_cookie=True)
             return
 
-        # Kuzatuvchi: faqat o'qish — barcha yozuv POST lar yopiq (xarita OSRM snap so'rovlari bundan mustasno)
-        _viewer_post_ok = {"/api/ping", "/api/support/chat", "/api/map/snap-live", "/api/map/snap-route"}
+        # Kuzatuvchi: faqat o'qish — barcha yozuv POST lar yopiq (xarita OSRM snap / o'z paroli mustasno)
+        _viewer_post_ok = {
+            "/api/ping",
+            "/api/password",
+            "/api/support/chat",
+            "/api/map/snap-live",
+            "/api/map/snap-route",
+        }
         if path not in _viewer_post_ok:
             _vs = self.current_session()
             if is_viewer(_vs):
@@ -7741,10 +7844,8 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/office/telegram/digest":
-            sess = self.require_user()
+            sess = self.require_staff()
             if not sess:
-                return
-            if self.deny_driver_write(sess):
                 return
             tg = OFFICE.settings()["telegram"]
             if not (tg.get("enabled") and tg.get("botToken") and tg.get("chatId")):
