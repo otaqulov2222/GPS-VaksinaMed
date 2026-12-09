@@ -1393,18 +1393,20 @@ const VMCheks = {
         }
       }
     } catch (_) {}
-    // 2. Aks holda QRCode kutubxonasi bilan chizamiz (maks 1.5s)
+    // 2. Aks holda QRCode.toCanvas bilan offscreen canvasda chizamiz
     try {
       await Promise.race([
         this.loadQrDrawLib(),
-        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 1500))
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), 3000))
       ]);
-      if (window.QRCode && typeof window.QRCode.toDataURL === 'function') {
-        return await window.QRCode.toDataURL(qrUrl, {
-          width: 220,
+      if (window.QRCode && typeof window.QRCode.toCanvas === 'function') {
+        const c = document.createElement('canvas');
+        await window.QRCode.toCanvas(c, qrUrl, {
+          width: 240,
           margin: 1,
-          color: { dark: '#0b1f3a', light: '#ffffff' }
+          color: { dark: '#000000', light: '#ffffff' }
         });
+        return c.toDataURL('image/png');
       }
     } catch (_) {}
     return '';
@@ -1427,7 +1429,7 @@ const VMCheks = {
       const d = this.driverOf(row.plate);
       const merchant = row.merchant || row.kkmName || 'Zapravka';
       const amt = this.som(row.amount);
-      const qrUrl = this.ofdQrUrl ? this.ofdQrUrl(row) : (row.qr || '');
+      const qrUrl = this.ofdLinkOf(row) || String(row.qr || '').trim();
       const qrImg = await this.getQrDataUrl(qrUrl);
 
       const items = (row.items || []).filter((it) => it && it.name).slice(0, 20);
@@ -1445,170 +1447,180 @@ const VMCheks = {
         ['FB', row.fiscalSign || '-'],
         ['Karta', cardMetaVal],
         ['Holat', this.ofdLabel(row)]
-      ].filter((p) => p[1] && p[1] !== '-' || (p[0] !== 'KKM' && p[0] !== 'STIR'));
+      ].filter((p) => (p[1] && p[1] !== '-') || (p[0] !== 'KKM' && p[0] !== 'STIR'));
 
-      // Balandlikni aniq hisoblash
-      const estH = 62
-        + (row.address ? 12 : 0)
-        + Math.max(1, items.length) * 11
-        + (row.vatTotal && Number(row.vatTotal) > 0 ? 6 : 0)
-        + meta.length * 4.5
-        + (qrImg ? 42 : 10)
-        + 14;
-
-      const doc = new JsPDF({ unit: 'mm', format: [W, Math.max(120, estH)], orientation: 'portrait' });
-      const setF = (style, size) => {
-        doc.setFont('courier', style || 'normal');
-        if (size) doc.setFontSize(size);
-      };
-      const dash = (yPos) => {
-        doc.setDrawColor(160, 170, 185);
-        doc.setLineWidth(0.25);
-        try {
-          if (doc.setLineDashPattern) doc.setLineDashPattern([1.2, 1.2], 0);
-        } catch (_) {}
-        doc.line(M, yPos, W - M, yPos);
-        try {
-          if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
-        } catch (_) {}
-      };
-
-      // Chek qog'ozi foni
-      doc.setFillColor(255, 253, 248);
-      doc.rect(0, 0, W, Math.max(120, estH), 'F');
-
-      let y = 9;
-      // Yuqori chiziq
-      doc.setFillColor(11, 31, 58);
-      doc.rect(0, 0, W, 2.2, 'F');
-
-      setF('bold', 12);
-      doc.setTextColor(26, 79, 160);
-      doc.text(T(row.cardType || row.payMethod || 'UZCARD'), W / 2, y, { align: 'center' });
-      y += 5.5;
-
-      setF('bold', 10);
-      doc.setTextColor(15, 23, 42);
-      const merchLines = doc.splitTextToSize(T(merchant), CW);
-      doc.text(merchLines, W / 2, y, { align: 'center' });
-      y += merchLines.length * 4.2 + 1;
-
-      if (row.address) {
-        setF('normal', 7.5);
-        doc.setTextColor(90, 100, 115);
-        const addr = doc.splitTextToSize(T(row.address), CW);
-        doc.text(addr, W / 2, y, { align: 'center' });
-        y += addr.length * 3.3 + 1.5;
-      }
-
-      setF('normal', 8);
-      doc.setTextColor(50, 60, 75);
-      doc.text(T('Sanasi: ' + this.when(row)), W / 2, y, { align: 'center' });
-      y += 5.5;
-
-      setF('bold', 9.5);
-      doc.setTextColor(15, 23, 42);
-      doc.text('SOTUV CHEKI', W / 2, y, { align: 'center' });
-      y += 3;
-      dash(y);
-      y += 5;
-
-      if (items.length) {
-        items.forEach((it) => {
-          const qty = it.qty != null && it.qty !== '' ? Number(it.qty) : NaN;
-          const sum = it.sum != null && it.sum !== '' ? Number(it.sum) : NaN;
-          const unit = Number.isFinite(qty) && qty !== 0 && Number.isFinite(sum) ? (sum / qty) : NaN;
-          setF('bold', 8.5);
-          doc.setTextColor(15, 23, 42);
-          const nameLines = doc.splitTextToSize(T(it.name), CW);
-          doc.text(nameLines, M, y);
-          y += nameLines.length * 3.8;
-          setF('normal', 8);
-          doc.setTextColor(60, 70, 85);
-          if (Number.isFinite(qty) && Number.isFinite(unit)) {
-            doc.text(T(String(qty) + ' x ' + this.som(unit, '')), M, y);
-            doc.text(T('= ' + this.som(sum, '')), W - M, y, { align: 'right' });
-            y += 4.2;
-          } else if (Number.isFinite(sum)) {
-            doc.text(T('= ' + this.som(sum)), W - M, y, { align: 'right' });
-            y += 4.2;
+      // 1-bosqich: aniq balandlikni hisoblash (pastda bo'sh joy qolmasin)
+      const render = (doc, totalH) => {
+        const setF = (style, size) => {
+          doc.setFont('courier', style || 'normal');
+          if (size) doc.setFontSize(size);
+        };
+        const dash = (yPos) => {
+          doc.setDrawColor(120, 125, 135);
+          doc.setLineWidth(0.25);
+          try { if (doc.setLineDashPattern) doc.setLineDashPattern([1.2, 1.2], 0); } catch (_) {}
+          doc.line(M, yPos, W - M, yPos);
+          try { if (doc.setLineDashPattern) doc.setLineDashPattern([], 0); } catch (_) {}
+        };
+        const zigzag = (yPos, down) => {
+          doc.setFillColor(235, 238, 244);
+          const step = 3.2;
+          for (let x = 0; x < W; x += step) {
+            if (down) doc.triangle(x, yPos, x + step, yPos, x + step / 2, yPos + 2.2, 'F');
+            else doc.triangle(x, yPos, x + step, yPos, x + step / 2, yPos - 2.2, 'F');
           }
-          y += 1;
-        });
-      } else {
-        setF('normal', 8);
-        doc.setTextColor(120, 120, 120);
-        doc.text('Mahsulot qatori OFD dan kelmagan', W / 2, y, { align: 'center' });
+        };
+
+        if (totalH) {
+          doc.setFillColor(255, 254, 250);
+          doc.rect(0, 0, W, totalH, 'F');
+          zigzag(0, true);
+        }
+
+        let y = 8.5;
+        setF('bold', 12.5);
+        doc.setTextColor(20, 70, 155);
+        doc.text(T(row.cardType || row.payMethod || 'UZCARD'), W / 2, y, { align: 'center' });
+        y += 5.5;
+
+        setF('bold', 10.5);
+        doc.setTextColor(10, 15, 25);
+        const merchLines = doc.splitTextToSize(T(merchant), CW);
+        doc.text(merchLines, W / 2, y, { align: 'center' });
+        y += merchLines.length * 4.3 + 1;
+
+        if (row.address) {
+          setF('normal', 7.8);
+          doc.setTextColor(55, 65, 80);
+          const addr = doc.splitTextToSize(T(row.address), CW);
+          doc.text(addr, W / 2, y, { align: 'center' });
+          y += addr.length * 3.4 + 1.5;
+        }
+
+        setF('normal', 8.5);
+        doc.setTextColor(25, 35, 50);
+        doc.text(T('Sanasi: ' + this.when(row)), W / 2, y, { align: 'center' });
+        y += 5.5;
+
+        setF('bold', 10);
+        doc.setTextColor(10, 15, 25);
+        doc.text('SOTUV CHEKI', W / 2, y, { align: 'center' });
+        y += 3;
+        dash(y);
         y += 5;
-      }
 
-      if (row.vatTotal != null && Number(row.vatTotal) > 0) {
-        setF('normal', 8);
-        doc.setTextColor(70, 80, 95);
-        doc.text('QQS 12.00%', M, y);
-        doc.text(T('= ' + this.som(row.vatTotal)), W - M, y, { align: 'right' });
-        y += 4.8;
-      }
+        if (items.length) {
+          items.forEach((it) => {
+            const qty = it.qty != null && it.qty !== '' ? Number(it.qty) : NaN;
+            const sum = it.sum != null && it.sum !== '' ? Number(it.sum) : NaN;
+            const unit = Number.isFinite(qty) && qty !== 0 && Number.isFinite(sum) ? (sum / qty) : NaN;
+            setF('bold', 9);
+            doc.setTextColor(10, 15, 25);
+            const nameLines = doc.splitTextToSize(T(it.name), CW);
+            doc.text(nameLines, M, y);
+            y += nameLines.length * 4;
+            setF('normal', 8.5);
+            doc.setTextColor(35, 45, 60);
+            if (Number.isFinite(qty) && Number.isFinite(unit)) {
+              doc.text(T(String(qty) + ' x ' + this.som(unit, '')), M, y);
+              doc.text(T('= ' + this.som(sum, '')), W - M, y, { align: 'right' });
+              y += 4.5;
+            } else if (Number.isFinite(sum)) {
+              doc.text(T('= ' + this.som(sum)), W - M, y, { align: 'right' });
+              y += 4.5;
+            }
+            y += 1;
+          });
+        } else {
+          setF('normal', 8.5);
+          doc.setTextColor(90, 95, 105);
+          doc.text('Mahsulot qatori OFD dan kelmagan', W / 2, y, { align: 'center' });
+          y += 5;
+        }
 
-      dash(y);
-      y += 5.5;
+        if (row.vatTotal != null && Number(row.vatTotal) > 0) {
+          setF('normal', 8.5);
+          doc.setTextColor(40, 50, 65);
+          doc.text('QQS 12.00%', M, y);
+          doc.text(T('= ' + this.som(row.vatTotal)), W - M, y, { align: 'right' });
+          y += 5;
+        }
 
-      setF('bold', 11);
-      doc.setTextColor(15, 23, 42);
-      doc.text('JAMI', M, y);
-      doc.text(T('= ' + amt), W - M, y, { align: 'right' });
-      y += 5.2;
-
-      if (row.cardTotal != null && Number(row.cardTotal) > 0) {
-        setF('normal', 8);
-        const cBadge = this.cardBadge(row);
-        doc.text(T('PL.KARTA' + (row.cardType ? (' ' + row.cardType) : '') + (cBadge ? (' ' + cBadge) : '')), M, y);
-        doc.text(T('= ' + this.som(row.cardTotal)), W - M, y, { align: 'right' });
-        y += 4.5;
-      } else if (row.cashTotal != null && Number(row.cashTotal) > 0) {
-        setF('normal', 8);
-        doc.text('NAQD', M, y);
-        doc.text(T('= ' + this.som(row.cashTotal)), W - M, y, { align: 'right' });
-        y += 4.5;
-      }
-
-      dash(y);
-      y += 5;
-
-      setF('normal', 7.8);
-      meta.forEach((pair) => {
-        doc.setTextColor(95, 105, 120);
-        doc.text(T(pair[0]), M, y);
-        doc.setTextColor(15, 23, 42);
-        doc.text(T(String(pair[1])), W - M, y, { align: 'right' });
-        y += 4.3;
-      });
-
-      y += 2;
-      if (row.ofdOk) {
-        doc.setFillColor(220, 247, 232);
-        doc.roundedRect(M, y - 3.2, 34, 5.2, 1.5, 1.5, 'F');
-        setF('bold', 7.5);
-        doc.setTextColor(15, 122, 62);
-        doc.text('OFD TASDIQLAGAN', M + 17, y, { align: 'center' });
+        dash(y);
         y += 6;
-      }
 
-      if (qrImg) {
-        const qrS = 30;
-        doc.addImage(qrImg, 'PNG', (W - qrS) / 2, y, qrS, qrS);
-        y += qrS + 3.5;
-        setF('normal', 7);
+        setF('bold', 12);
+        doc.setTextColor(10, 15, 25);
+        doc.text('JAMI', M, y);
+        doc.text(T('= ' + amt), W - M, y, { align: 'right' });
+        y += 5.5;
+
+        if (row.cardTotal != null && Number(row.cardTotal) > 0) {
+          setF('normal', 8.5);
+          doc.setTextColor(25, 35, 50);
+          const cBadge = this.cardBadge(row);
+          doc.text(T('PL.KARTA' + (row.cardType ? (' ' + row.cardType) : '') + (cBadge ? (' ' + cBadge) : '')), M, y);
+          doc.text(T('= ' + this.som(row.cardTotal)), W - M, y, { align: 'right' });
+          y += 4.8;
+        } else if (row.cashTotal != null && Number(row.cashTotal) > 0) {
+          setF('normal', 8.5);
+          doc.setTextColor(25, 35, 50);
+          doc.text('NAQD', M, y);
+          doc.text(T('= ' + this.som(row.cashTotal)), W - M, y, { align: 'right' });
+          y += 4.8;
+        }
+
+        dash(y);
+        y += 5;
+
+        setF('normal', 8.2);
+        meta.forEach((pair) => {
+          doc.setTextColor(70, 80, 95);
+          doc.text(T(pair[0]), M, y);
+          doc.setTextColor(10, 15, 25);
+          doc.text(T(String(pair[1])), W - M, y, { align: 'right' });
+          y += 4.5;
+        });
+
+        y += 2;
+        if (row.ofdOk) {
+          doc.setFillColor(220, 247, 232);
+          doc.roundedRect((W - 38) / 2, y - 3.3, 38, 5.4, 1.5, 1.5, 'F');
+          setF('bold', 7.8);
+          doc.setTextColor(12, 115, 56);
+          doc.text('OFD TASDIQLAGAN', W / 2, y + 0.3, { align: 'center' });
+          y += 6.5;
+        }
+
+        if (qrImg) {
+          const qrS = 34;
+          const qrX = (W - qrS) / 2;
+          doc.setDrawColor(210, 216, 226);
+          doc.setFillColor(255, 255, 255);
+          doc.roundedRect(qrX - 2, y - 2, qrS + 4, qrS + 4, 2, 2, 'FD');
+          doc.addImage(qrImg, 'PNG', qrX, y, qrS, qrS);
+          y += qrS + 5;
+          setF('normal', 7.2);
+          doc.setTextColor(60, 70, 85);
+          doc.text('OFD fiskal tekshiruv QR', W / 2, y, { align: 'center' });
+          y += 4;
+        }
+
+        dash(y);
+        y += 4.5;
+        setF('normal', 7.2);
         doc.setTextColor(90, 100, 115);
-        doc.text('OFD fiskal tekshiruv QR', W / 2, y, { align: 'center' });
-        y += 4;
-      }
+        doc.text('VaksinaMed | Zapravka cheki', W / 2, y, { align: 'center' });
+        y += 5;
 
-      dash(y);
-      y += 4.5;
-      setF('normal', 7);
-      doc.setTextColor(120, 130, 145);
-      doc.text('VaksinaMed | Zapravka cheki', W / 2, y, { align: 'center' });
+        if (totalH) zigzag(totalH, false);
+        return y;
+      };
+
+      const probeDoc = new JsPDF({ unit: 'mm', format: [W, 300], orientation: 'portrait' });
+      const exactH = Math.ceil(render(probeDoc, 0) + 2);
+      const doc = new JsPDF({ unit: 'mm', format: [W, exactH], orientation: 'portrait' });
+      render(doc, exactH);
 
       const plateSafe = String(row.plate || 'chek').replace(/\s+/g, '_');
       const noSafe = String(row.receiptNo || row.id || 'ofd').replace(/[^\w.-]+/g, '');
