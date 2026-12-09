@@ -487,7 +487,7 @@ const VMCheks = {
   normalizeStamp(raw) {
     const s = String(raw || '').trim();
     if (!s) return '';
-    let m = s.match(/^(\d{1,2})[./](\d{1,2})[./](\d{4})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+    let m = s.match(/^(\d{1,2})[./-](\d{1,2})[./-](\d{4})(?:[ T]+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
     if (m) {
       const dd = String(m[1]).padStart(2, '0');
       const mm = String(m[2]).padStart(2, '0');
@@ -1860,6 +1860,30 @@ const VMCheks = {
           this.submitManual();
         }
       });
+      if (id === 'chek-m-term') {
+        el.addEventListener('input', () => {
+          const clean = String(el.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 14);
+          if (el.value !== clean) el.value = clean;
+        });
+      } else if (id === 'chek-m-rno' || id === 'chek-m-fb') {
+        el.addEventListener('input', () => {
+          const maxLen = id === 'chek-m-fb' ? 16 : 12;
+          const clean = String(el.value || '').replace(/\D/g, '').slice(0, maxLen);
+          if (el.value !== clean) el.value = clean;
+        });
+      } else if (id === 'chek-m-when') {
+        el.addEventListener('input', () => {
+          const d = String(el.value || '').replace(/\D/g, '').slice(0, 14);
+          let out = '';
+          if (d.length > 0) out += d.slice(0, 2);
+          if (d.length > 2) out += '-' + d.slice(2, 4);
+          if (d.length > 4) out += '-' + d.slice(4, 8);
+          if (d.length > 8) out += ' ' + d.slice(8, 10);
+          if (d.length > 10) out += ':' + d.slice(10, 12);
+          if (d.length > 12) out += ':' + d.slice(12, 14);
+          if (el.value !== out) el.value = out;
+        });
+      }
     });
     const mPaste = document.getElementById('chek-m-paste');
     if (mPaste && !mPaste._vmPaste) {

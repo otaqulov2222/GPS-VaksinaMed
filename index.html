@@ -3906,12 +3906,12 @@ input, select, textarea { max-width: 100%; }
         </div>
         <div class="full">
           <label for="chek-m-term">FM / Terminal (14 belgi yoki oxirgi 4–6 raqam)</label>
-          <input type="text" id="chek-m-term" inputmode="text" autocomplete="off" placeholder="VG544170024111 yoki oxirgi raqamlar" spellcheck="false">
+          <input type="text" id="chek-m-term" inputmode="text" autocomplete="off" placeholder="VG544170024111 yoki oxirgi raqamlar" spellcheck="false" maxlength="14" style="text-transform:uppercase;">
           <div id="chek-m-term-chips" class="chek-term-chips" style="display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;"></div>
         </div>
         <div class="full">
-          <label for="chek-m-when">Sana va vaqt (ixtiyoriy — eski cheklar uchun foydali)</label>
-          <input type="text" id="chek-m-when" autocomplete="off" placeholder="09.12.2026 10:15">
+          <label for="chek-m-when">Sana va vaqt (ixtiyoriy — faqat raqam yozing)</label>
+          <input type="text" id="chek-m-when" inputmode="numeric" autocomplete="off" placeholder="09-12-2026 11:08:41" maxlength="19">
         </div>
         <div class="full">
           <label for="chek-m-paste">Yoki OFD havola / chek matnini shu yerga joylang</label>
