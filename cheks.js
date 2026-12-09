@@ -1549,7 +1549,7 @@ const VMCheks = {
         dash(y);
         y += 6;
 
-        setF('bold', 12);
+        setF('bold', amt.length > 14 ? 10.5 : 12);
         doc.setTextColor(10, 15, 25);
         doc.text('JAMI', M, y);
         doc.text(T('= ' + amt), W - M, y, { align: 'right' });
@@ -1559,7 +1559,8 @@ const VMCheks = {
           setF('normal', 8.5);
           doc.setTextColor(25, 35, 50);
           const cBadge = this.cardBadge(row);
-          doc.text(T('PL.KARTA' + (row.cardType ? (' ' + row.cardType) : '') + (cBadge ? (' ' + cBadge) : '')), M, y);
+          const payLbl = T('PL.KARTA' + (row.cardType ? (' ' + row.cardType) : '') + (cBadge ? (' ' + cBadge) : ''));
+          doc.text(payLbl.length > 22 ? payLbl.slice(0, 21) + '.' : payLbl, M, y);
           doc.text(T('= ' + this.som(row.cardTotal)), W - M, y, { align: 'right' });
           y += 4.8;
         } else if (row.cashTotal != null && Number(row.cashTotal) > 0) {
@@ -1575,10 +1576,14 @@ const VMCheks = {
 
         setF('normal', 8.2);
         meta.forEach((pair) => {
+          const k = T(pair[0]);
+          const maxV = Math.max(12, 38 - k.length);
+          let v = T(String(pair[1]));
+          if (v.length > maxV) v = v.slice(0, maxV - 2) + '..';
           doc.setTextColor(70, 80, 95);
-          doc.text(T(pair[0]), M, y);
+          doc.text(k, M, y);
           doc.setTextColor(10, 15, 25);
-          doc.text(T(String(pair[1])), W - M, y, { align: 'right' });
+          doc.text(v, W - M, y, { align: 'right' });
           y += 4.5;
         });
 
@@ -1589,6 +1594,13 @@ const VMCheks = {
           setF('bold', 7.8);
           doc.setTextColor(12, 115, 56);
           doc.text('OFD TASDIQLAGAN', W / 2, y + 0.3, { align: 'center' });
+          y += 6.5;
+        } else {
+          doc.setFillColor(254, 243, 199);
+          doc.roundedRect((W - 42) / 2, y - 3.3, 42, 5.4, 1.5, 1.5, 'F');
+          setF('bold', 7.5);
+          doc.setTextColor(146, 64, 14);
+          doc.text('OFD KUTILMOQDA', W / 2, y + 0.3, { align: 'center' });
           y += 6.5;
         }
 
@@ -1603,7 +1615,14 @@ const VMCheks = {
           setF('normal', 7.2);
           doc.setTextColor(60, 70, 85);
           doc.text('OFD fiskal tekshiruv QR', W / 2, y, { align: 'center' });
-          y += 4;
+          y += 3.5;
+          if (qrUrl) {
+            setF('normal', 6.2);
+            doc.setTextColor(90, 100, 115);
+            const uTxt = T(qrUrl);
+            doc.text(uTxt.length > 44 ? uTxt.slice(0, 41) + '...' : uTxt, W / 2, y, { align: 'center' });
+            y += 3.5;
+          }
         }
 
         dash(y);

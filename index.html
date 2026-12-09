@@ -2607,6 +2607,7 @@ body.page-chek .vm-docs-badge {
 .chek-manual-grid label {
   display: block; font-size: 10px; font-weight: 700; letter-spacing: .08em;
   text-transform: uppercase; color: var(--muted); margin: 0 0 5px;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .chek-manual-grid input,
 .chek-manual-grid textarea {
@@ -3916,10 +3917,8 @@ input, select, textarea { max-width: 100%; }
         <div class="full" style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
           <input type="file" id="chek-m-ocr-file" accept="image/*" capture="environment" hidden>
           <button type="button" class="btn btn-outline" id="chek-m-ocr-btn" style="font-size:12px;padding:6px 10px;">Rasmdan avtomatik o‘qish (OCR)</button>
-          <span style="font-size:11px;color:#64748b;">QR xira bo‘lsa chek rasmini yuklang — raqamlarni o‘zi to‘ldiradi</span>
         </div>
       </div>
-      <p class="chek-manual-hint">Bir marta skaner yoki FM bilan topsa, keyin shu zapravka pastdagi tugmalarda chiqadi.</p>
     </div>
     <div class="modal-footer">
       <button type="button" class="btn btn-light" id="chek-manual-cancel">Bekor</button>
@@ -4114,7 +4113,7 @@ input, select, textarea { max-width: 100%; }
 <script src="map-geozones.js?v=7"></script>
 <script src="app-m96.js?v=m159"></script>
 <script src="office.js?v=m145"></script>
-<script src="cheks.js?v=46"></script>
+<script src="cheks.js?v=47"></script>
 
 <!-- Og'ir kutubxonalar: DOMContentLoaded dan KEYIN (defer emas — defer bootni sekinlatardi) -->
 <script>
