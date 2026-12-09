@@ -631,8 +631,15 @@ const VMCheks = {
 
   applyManualPaste() {
     const el = document.getElementById('chek-m-paste');
-    const parsed = this.parseManualPaste(el && el.value);
-    if (!parsed) return false;
+    const text = String((el && el.value) || '');
+    const parsed = this.parseManualPaste(text) || {};
+    // FM matnda yo‘q bo‘lsa — zapravka nomi bo‘yicha (saqlangan cheklardan) topamiz
+    let byName = '';
+    if (!parsed.terminalId) {
+      byName = this.matchTerminalByMerchant(text);
+      if (byName) parsed.terminalId = byName;
+    }
+    if (!parsed.terminalId && !parsed.receiptNo && !parsed.fiscalSign) return false;
     const term = document.getElementById('chek-m-term');
     const rno = document.getElementById('chek-m-rno');
     const fb = document.getElementById('chek-m-fb');
@@ -641,8 +648,9 @@ const VMCheks = {
     if (parsed.receiptNo && rno) rno.value = parsed.receiptNo;
     if (parsed.fiscalSign && fb) fb.value = parsed.fiscalSign;
     if (parsed.paidAt && when) when.value = parsed.paidAt;
+    this.paintTermChips();
     this.setManualStatus(
-      'Matndan o‘qildi'
+      (byName ? 'Zapravka nomi bo‘yicha FM topildi' : 'Matndan o‘qildi')
       + (parsed.terminalId ? (': FM ' + parsed.terminalId) : '')
       + (parsed.receiptNo ? (', Chek ' + parsed.receiptNo) : '')
       + (parsed.fiscalSign ? (', FB ' + parsed.fiscalSign) : ''),
@@ -1865,6 +1873,8 @@ const VMCheks = {
           const clean = String(el.value || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 14);
           if (el.value !== clean) el.value = clean;
         });
+        // Yozgan sari tugmalar filtrlanadi (qidiruv)
+        el.addEventListener('input', () => this.paintTermChips());
       } else if (id === 'chek-m-rno' || id === 'chek-m-fb') {
         el.addEventListener('input', () => {
           const maxLen = id === 'chek-m-fb' ? 16 : 12;
@@ -2998,31 +3008,93 @@ const VMCheks = {
     setTimeout(() => { if (rno) rno.focus(); }, 50);
   },
 
+  /** Zapravka nomini solishtirish uchun normallashtirish (OOO/MCHJ/qo‘shtirnoqlarsiz) */
+  normMerchant(s) {
+    return String(s || '')
+      .toUpperCase()
+      .replace(/["«»'`’]/g, ' ')
+      .replace(/\b(OOO|MCHJ|LLC|AJ|XK|QK)\b/g, ' ')
+      .replace(/[^A-Z0-9А-ЯЁ ]+/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  },
+
+  /** Saqlangan cheklardan: zapravka nomi → terminal (shu mashina birinchi) */
+  merchantTerminalMap() {
+    const map = [];
+    const seen = {};
+    const add = (r) => {
+      if (!r || !r.ofdOk || !r.merchant || !r.terminalId) return;
+      const key = this.normMerchant(r.merchant);
+      const term = String(r.terminalId).replace(/\s+/g, '').toUpperCase();
+      if (key.length < 5 || seen[key] || !this.isOfdTerminal(term)) return;
+      seen[key] = 1;
+      map.push({ key, term, name: String(r.merchant).trim() });
+    };
+    (this.forPlate(this.openPlate) || []).forEach(add);
+    (this.items || []).forEach(add);
+    return map;
+  },
+
+  /** OCR/matn ichida zapravka nomi bo‘lsa — shu nomning terminali (eng uzun mos nom) */
+  matchTerminalByMerchant(text) {
+    const hay = this.normMerchant(text);
+    if (!hay) return '';
+    let best = null;
+    this.merchantTerminalMap().forEach((m) => {
+      if (hay.includes(m.key) && (!best || m.key.length > best.key.length)) best = m;
+    });
+    return best ? best.term : '';
+  },
+
   renderManualTermChips() {
     const box = document.getElementById('chek-m-term-chips');
     if (!box) return;
     const pool = this.knownTerminalPool().concat(this.fleetTerminalSeeds());
-    const seen = {};
     const names = {};
     (this.items || []).forEach((r) => {
       if (r && r.terminalId && r.merchant && !names[r.terminalId]) {
-        names[r.terminalId] = String(r.merchant).replace(/["«»]/g, '').trim().slice(0, 18);
+        names[r.terminalId] = String(r.merchant).replace(/["«»]/g, '').trim();
       }
     });
+    const plateTerms = {};
+    (this.forPlate(this.openPlate) || []).forEach((r) => {
+      if (r && r.ofdOk && r.terminalId) plateTerms[String(r.terminalId).replace(/\s+/g, '').toUpperCase()] = 1;
+    });
+    const seen = {};
     const list = [];
     pool.forEach((t) => {
       t = String(t || '').replace(/\s+/g, '').toUpperCase().trim();
       if (!this.isOfdTerminal(t) || seen[t]) return;
       seen[t] = 1;
-      list.push(t);
+      list.push({ t, full: names[t] || '', star: !!plateTerms[t] });
     });
-    if (!list.length) {
-      box.innerHTML = '';
+    // Shu mashinaniki birinchi
+    list.sort((a, b) => (b.star - a.star));
+    this._termChipList = list;
+    this.paintTermChips();
+  },
+
+  /** FM maydoniga yozilganiga qarab (qidiruv) tugmalarni filtrlaydi — balandlik oshmaydi */
+  paintTermChips() {
+    const box = document.getElementById('chek-m-term-chips');
+    if (!box) return;
+    const inp = document.getElementById('chek-m-term');
+    const q = String((inp && inp.value) || '').replace(/[^A-Za-z0-9]/g, '').toUpperCase();
+    const all = this._termChipList || [];
+    const rows = q
+      ? all.filter((r) => r.t.includes(q) || (q.length >= 3 && r.full.toUpperCase().replace(/[^A-Z0-9]/g, '').includes(q)))
+      : all;
+    if (!rows.length) {
+      box.innerHTML = q
+        ? '<span style="font-size:11px;color:#64748b;white-space:nowrap;">Mos zapravka yo‘q — to‘liq FM yoki qog‘ozdan OCR qiling</span>'
+        : '';
       return;
     }
-    box.innerHTML = list.slice(0, 6).map((t) => {
-      const nm = names[t] ? (' · ' + this.esc(names[t])) : '';
-      return `<button type="button" class="btn btn-light" data-m-term="${this.esc(t)}" style="font-size:11px;padding:3px 8px;border-radius:999px;">${this.esc(t.slice(0, 4))}…${this.esc(t.slice(-4))}${nm}</button>`;
+    box.innerHTML = rows.slice(0, 6).map((r) => {
+      const short = r.full ? (' · ' + this.esc(r.full.slice(0, 14))) : '';
+      const star = r.star ? '★ ' : '';
+      return `<button type="button" class="btn btn-light" data-m-term="${this.esc(r.t)}" style="flex:0 0 auto;white-space:nowrap;font-size:11px;padding:3px 8px;border-radius:999px;${r.star ? 'border-color:#1a5fb4;' : ''}">${star}${this.esc(r.t.slice(0, 4))}…${this.esc(r.t.slice(-4))}${short}</button>`;
     }).join('');
     box.querySelectorAll('[data-m-term]').forEach((btn) => {
       btn.onclick = () => {
@@ -3030,6 +3102,7 @@ const VMCheks = {
         if (term) {
           term.value = btn.getAttribute('data-m-term') || '';
           term.focus();
+          this.paintTermChips();
         }
       };
     });
