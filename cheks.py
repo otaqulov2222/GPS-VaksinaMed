@@ -218,18 +218,23 @@ def geocode_address_uz(address, timeout=5, force=False):
             return None, None
         if force:
             _GEO_FAIL_AT.pop(cache_key, None)
+        # Umumiy vaqt chegarasi — chek saqlash 15s dan oshmasin (klient timeout)
+        t_end = time.time() + 6.0
         for q in variants:
+            if time.time() >= t_end:
+                break
             wait = 0.55 - (time.time() - _GEO_LAST_TS)
             if wait > 0:
                 time.sleep(min(wait, 0.8))
             _GEO_LAST_TS = time.time()
+            call_to = min(timeout, max(1.5, t_end - time.time()))
             try:
-                lat, lng = _geocode_nominatim(q, timeout=timeout)
+                lat, lng = _geocode_nominatim(q, timeout=call_to)
             except Exception:
                 lat = lng = None
-            if lat is None:
+            if lat is None and time.time() < t_end:
                 try:
-                    lat, lng = _geocode_photon(q, timeout=timeout)
+                    lat, lng = _geocode_photon(q, timeout=min(call_to, max(1.5, t_end - time.time())))
                 except Exception:
                     lat = lng = None
             if lat is not None and lng is not None:
@@ -691,7 +696,7 @@ def _manual_hit_rec(parsed, ofd, sign):
     return rec
 
 
-def lookup_manual_chek(fields, known_terminals=None, timeout=5, max_tries=36):
+def lookup_manual_chek(fields, known_terminals=None, timeout=5, max_tries=36, budget_sec=8.0):
     """
     Chek № + FB + FM/Terminal (14 belgi).
     To‘g‘ri FM bo‘lsa — OFD dan to‘liq chekni tez topadi.
@@ -721,18 +726,15 @@ def lookup_manual_chek(fields, known_terminals=None, timeout=5, max_tries=36):
     )
     if not receipt:
         return {"ok": False, "error": "Chek № ni yozing"}
-    if not sign:
-        return {"ok": False, "error": "FB (fiskal belgi) ni yozing"}
-
-    user_exact = is_ofd_terminal(term_in)
-    # Foydalanuvchi qisqa/noto‘g‘ri ID yozgan bo‘lsa — known bilan chalg‘itmaymiz
-    if term_in and not user_exact and not expand_terminal_candidates(term_in, [], limit=6):
+    if not sign and not term_in:
         return {
             "ok": False,
-            "error": "FM/Terminal 14 belgi bo‘lishi kerak (masalan LG420230610919). Qog‘ozdagi Terminal ni yozing — «PAX A-930» emas.",
+            "error": "FB (fiskal belgi) YOKI FM/Terminal (14 belgi) ni yozing",
             "needFm": True,
         }
-    # Tartib: foydalanuvchi FM → park seed → known (seed hech qachon kesilmasin)
+
+    user_exact = is_ofd_terminal(term_in)
+    # Foydalanuvchi qisqa/noto‘g‘ri ID yozgan bo‘lsa — known bilan solishtiramiz
     seeds = [t for t in FLEET_TERMINAL_SEEDS if is_ofd_terminal(_clean_id(t))]
     pool = []
     seen_pool = set()
@@ -743,12 +745,19 @@ def lookup_manual_chek(fields, known_terminals=None, timeout=5, max_tries=36):
         seen_pool.add(t)
         pool.append(t)
     expanded = expand_terminal_candidates(term_in, pool, limit=24)
+    if term_in and not user_exact and not expanded:
+        return {
+            "ok": False,
+            "error": "FM/Terminal 14 belgi bo‘lishi kerak (masalan LG420230610919) yoki oxirgi raqamlari bazada bo‘lishi kerak.",
+            "needFm": True,
+        }
+    # Tartib: foydalanuvchi FM → expanded → park seed → known
     ordered = []
-    for t in ([term_in] if user_exact else []) + list(seeds) + list(expanded):
+    for t in ([term_in] if user_exact else []) + list(expanded) + list(seeds):
         t = _clean_id(t)
         if is_ofd_terminal(t) and t not in ordered:
             ordered.append(t)
-    terminals = ordered[:10]
+    terminals = ordered[:16]
     if not terminals:
         return {
             "ok": False,
@@ -780,38 +789,71 @@ def lookup_manual_chek(fields, known_terminals=None, timeout=5, max_tries=36):
         _add_stamps(expand_stamp_candidates("", max_n=4))
     stamps = stamps[:7]
     timeout = max(3, min(int(timeout or 4), 4))
-    max_tries = 14
+    max_tries = max(14, min(int(max_tries or 22), 26))
     tries = 0
 
-    def try_one(term, stamp):
-        nonlocal tries
-        if tries >= max_tries:
-            return None
-        parsed = build_ofd_url(term, receipt, stamp, sign)
-        if not parsed.get("ok"):
-            return None
-        tries += 1
-        ofd = fetch_ofd_api(parsed, timeout=timeout, attempts=1)
-        if ofd.get("ofdOk") and _has_amount(ofd.get("amount")):
-            return _manual_hit_rec(parsed, ofd, sign)
-        return None
-
-    # Har terminalga bir necha stamp — chalkash sana to‘g‘ri FM ni o‘ldirmasin.
-    # Noto‘g‘ri yozilgan FM (seed emas): 1 stamp bilan tez tashlanadi.
+    # Juftliklar (terminal, stamp) — parallel + umumiy vaqt chegarasi (server osilib qolmasin).
     seed_set = set(seeds)
+    pairs = []
     for term in terminals:
         if user_exact and term == term_in and term not in seed_set:
-            budget = 1
+            budget = 2
         else:
-            budget = min(4, len(stamps))
+            budget = min(3, len(stamps))
         for stamp in stamps[:budget]:
-            hit = try_one(term, stamp)
-            if hit:
-                return {"ok": True, "rec": hit, "tries": tries}
-            if tries >= max_tries:
+            pairs.append((term, stamp))
+    pairs = pairs[: max(8, int(max_tries or 20))]
+    tries = len(pairs)
+
+    def _probe(pair):
+        term, stamp = pair
+        parsed = build_ofd_url(term, receipt, stamp, sign)
+        if not parsed.get("ok"):
+            return term, None, False
+        ofd = fetch_ofd_api(parsed, timeout=timeout, attempts=1)
+        if ofd.get("ofdOk") and _has_amount(ofd.get("amount")):
+            return term, _manual_hit_rec(parsed, ofd, sign), False
+        return term, None, bool(ofd.get("ofdPending"))
+
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+
+    budget_sec = max(4.0, min(float(budget_sec or 8.0), 12.0))
+    deadline = time.time() + budget_sec
+    pending_terms = []
+    hit = None
+    ex = ThreadPoolExecutor(max_workers=8)
+    futs = [ex.submit(_probe, p) for p in pairs]
+    try:
+        for fut in as_completed(futs, timeout=max(1.0, deadline - time.time())):
+            try:
+                term, rec, pend = fut.result()
+            except Exception:
+                continue
+            if rec:
+                hit = rec
                 break
-        if tries >= max_tries:
-            break
+            if pend and term not in pending_terms:
+                pending_terms.append(term)
+    except Exception:
+        # Vaqt tugadi — topilganini qaytaramiz, qolganini kutmaymiz
+        pass
+    finally:
+        ex.shutdown(wait=False, cancel_futures=True)
+    if hit:
+        return {"ok": True, "rec": hit, "tries": tries}
+
+    # OFD terminal/chekni tanidi, lekin chek hali shakllanmoqda — soxta saqlamaymiz, kutish so‘raymiz
+    if pending_terms:
+        return {
+            "ok": False,
+            "pending": True,
+            "error": (
+                "OFD da chek hali shakllanmoqda (terminal tasdiqlandi). "
+                "2–5 daqiqadan keyin «OFD dan topish» ni qayta bosing."
+            ),
+            "tries": tries,
+            "needFm": False,
+        }
 
     wrong = term_in if user_exact else ""
     hint = (

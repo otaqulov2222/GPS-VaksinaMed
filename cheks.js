@@ -325,22 +325,33 @@ const VMCheks = {
     return 0;
   },
 
-  stampCandidatesManual() {
-    // Soliq FB+Chek+Terminal bilan paymentDate ni deyarli e'tiborsiz qiladi — 1-2 stamp yetadi
+  stampCandidatesManual(when) {
     const out = [];
     const seen = {};
-    const add = (d) => {
-      if (!(d instanceof Date) || Number.isNaN(d.getTime())) return;
-      const s = String(d.getFullYear())
-        + String(d.getMonth() + 1).padStart(2, '0')
-        + String(d.getDate()).padStart(2, '0')
-        + String(d.getHours()).padStart(2, '0')
-        + String(d.getMinutes()).padStart(2, '0')
-        + '00';
+    const addRaw = (s) => {
+      s = String(s || '').replace(/\D/g, '');
+      if (s.length === 12) s += '00';
+      if (s.length < 14) return;
+      s = s.slice(0, 14);
       if (seen[s]) return;
       seen[s] = 1;
       out.push(s);
     };
+    const add = (d) => {
+      if (!(d instanceof Date) || Number.isNaN(d.getTime())) return;
+      addRaw(
+        String(d.getFullYear())
+        + String(d.getMonth() + 1).padStart(2, '0')
+        + String(d.getDate()).padStart(2, '0')
+        + String(d.getHours()).padStart(2, '0')
+        + String(d.getMinutes()).padStart(2, '0')
+        + '00'
+      );
+    };
+    if (when) {
+      const norm = this.normalizeStamp(when);
+      if (norm) addRaw(norm);
+    }
     const now = new Date();
     add(now);
     add(new Date(now.getTime() - 60000));
@@ -378,6 +389,7 @@ const VMCheks = {
       });
       const data = await res.json().catch(() => null);
       if (!data || typeof data !== 'object') return null;
+      if (/shakllan/i.test(String(data.message || ''))) this._ofdPendingSeen = term;
       if (!(this.ofdAmountOf(data) > 0)) return null;
       return { ofd: data, terminalId: term, stamp, receiptNo: payno, fiscalSign: sign };
     } catch (e) {
@@ -396,29 +408,60 @@ const VMCheks = {
     return hit ? hit.ofd : null;
   },
 
-  /** Brauzerdan Soliq OFD — parallel terminal urinishlari */
-  async lookupManualClient(receiptNo, fiscalSign, terminalId, pool) {
-    const terms = [];
+  /** Qisman FM/Terminal (masalan oxirgi 4–6 raqam yoki 12 raqam) ni to‘liq 14 belgiga kengaytirish */
+  expandTerminalCandidatesClient(rawTerm, pool) {
+    const out = [];
     const seen = {};
     const add = (t) => {
-      t = String(t || '').replace(/\s+/g, '').trim();
+      t = String(t || '').replace(/\s+/g, '').toUpperCase().trim();
       if (!this.isOfdTerminal(t) || seen[t]) return;
       seen[t] = 1;
-      terms.push(t);
+      out.push(t);
     };
-    // Avval ochiq qog‘oz terminali, keyin foydalanuvchi FM, keyin pool/seed
-    if (this.paperItem && this.isOfdTerminal(this.paperItem.terminalId)) {
-      add(this.paperItem.terminalId);
+    const raw = String(rawTerm || '').replace(/\s+/g, '').toUpperCase().trim();
+    const allKnown = [];
+    const kSeen = {};
+    const pushK = (t) => {
+      t = String(t || '').replace(/\s+/g, '').toUpperCase().trim();
+      if (!this.isOfdTerminal(t) || kSeen[t]) return;
+      kSeen[t] = 1;
+      allKnown.push(t);
+    };
+    if (this.paperItem && this.isOfdTerminal(this.paperItem.terminalId)) pushK(this.paperItem.terminalId);
+    (pool || []).forEach(pushK);
+    this.fleetTerminalSeeds().forEach(pushK);
+
+    if (this.isOfdTerminal(raw)) {
+      add(raw);
+    } else if (raw) {
+      const digits = raw.replace(/\D/g, '');
+      // 1) Mavjud bazadagi terminallardan oxiri/ichidan mosini birinchi qo‘yamiz
+      if (digits.length >= 3) {
+        allKnown.filter((t) => t.endsWith(digits) || t.includes(digits)).forEach(add);
+      }
+      // 2) 12 ta raqam bo‘lsa — odatiy 2 harfli prefikslar
+      if (digits.length === 12) {
+        ['LG', 'VG', 'YZ', 'UZ', 'EZ', 'EP', 'NZ', 'AZ'].forEach((p) => add(p + digits));
+      }
     }
-    add(terminalId);
-    (pool || []).slice(0, 12).forEach(add);
-    this.fleetTerminalSeeds().forEach(add);
-    const stamps = this.stampCandidatesManual();
+    allKnown.forEach(add);
+    return out;
+  },
+
+  /** Brauzerdan Soliq OFD — parallel terminal urinishlari */
+  async lookupManualClient(receiptNo, fiscalSign, terminalId, pool, when) {
+    this._ofdPendingSeen = null;
+    const t0 = Date.now();
+    const DEADLINE_MS = 7000; // server qidiruviga joy qolsin (klient timeout 20s)
+    const terms = this.expandTerminalCandidatesClient(terminalId, pool);
+    const stamps = this.stampCandidatesManual(when);
     // Parallel: 5 tadan batch — tezroq
     for (let s = 0; s < stamps.length; s++) {
+      if (Date.now() - t0 > DEADLINE_MS) break;
       const stamp = stamps[s];
-      const limit = s === 0 ? terms.length : Math.min(terms.length, 10);
+      const limit = s === 0 ? Math.min(terms.length, 20) : Math.min(terms.length, 12);
       for (let i = 0; i < limit; i += 5) {
+        if (Date.now() - t0 > DEADLINE_MS) break;
         const batch = terms.slice(i, i + 5);
         const hits = await Promise.all(
           batch.map((t) => this.fetchOfdAt(t, receiptNo, stamp, fiscalSign))
@@ -545,22 +588,44 @@ const VMCheks = {
     const s = String(text || '');
     if (!s.trim()) return null;
     const out = {};
-    const fm =
-      s.match(/\b((?:LG|VG|YZ|UZ|EZ|EP|NZ|AZ|NG|PG|Y2|Y0|Z0|FM|FC|FS)[A-Za-z0-9]{12})\b/i)
-      || s.match(/\b([A-Za-z]{2}\d{12})\b/);
-    if (fm) out.terminalId = fm[1].toUpperCase();
-    const rno =
-      s.match(/(?:Chek\s*№|Chek\s*No|Чек\s*№|receipt)\s*[:№]?\s*(\d{3,12})/i)
-      || s.match(/\b№\s*(\d{3,12})\b/);
-    if (rno) out.receiptNo = rno[1];
-    const fb =
-      s.match(/(?:FB|ФБ|fiscal\s*sign|fiskal)\s*[:№]?\s*(\d{8,16})/i)
-      || s.match(/\b(\d{12})\b/);
-    if (fb) out.fiscalSign = fb[1];
-    const when =
-      s.match(/(\d{1,2}[.\-/]\d{1,2}[.\-/]\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?)/)
-      || s.match(/(\d{14})/);
-    if (when) out.paidAt = when[1];
+    // 1) Agar OFD havola (URL) joylangan bo‘lsa — t, r, c, s ni darhol olamiz
+    const urlM = s.match(/https?:\/\/[^\s"'<>]+/i);
+    if (urlM) {
+      const parsedUrl = this.parseQr(urlM[0]);
+      if (parsedUrl) {
+        if (parsedUrl.terminalId) out.terminalId = parsedUrl.terminalId.toUpperCase();
+        if (parsedUrl.receiptNo) out.receiptNo = parsedUrl.receiptNo;
+        if (parsedUrl.fiscalSign) out.fiscalSign = parsedUrl.fiscalSign;
+        if (parsedUrl.stamp) out.paidAt = parsedUrl.stamp;
+      }
+    }
+    // 2) Matn / OCR ichidan FM, Chek №, FB, Sana
+    if (!out.terminalId) {
+      const fm =
+        s.match(/\b((?:LG|VG|YZ|UZ|EZ|EP|NZ|AZ|NG|PG|Y2|Y0|Z0|FM|FC|FS)[A-Za-z0-9]{12})\b/i)
+        || s.match(/(?:FM|ФМ|Terminal|Терминал|NKM|НКМ)\s*[:№#]?\s*([A-Za-z]{2}\d{12})\b/i)
+        || s.match(/\b([A-Za-z]{2}\d{12})\b/);
+      if (fm) out.terminalId = fm[1].toUpperCase();
+    }
+    if (!out.receiptNo) {
+      const rno =
+        s.match(/(?:Chek\s*№|Chek\s*No|Chek|Чек\s*№|Чек\s*No|Чек|receipt)\s*[:№#]?\s*(\d{2,12})/i)
+        || s.match(/\b№\s*(\d{2,12})\b/);
+      if (rno) out.receiptNo = rno[1];
+    }
+    if (!out.fiscalSign) {
+      const fb =
+        s.match(/(?:FB|ФБ|fiscal\s*sign|fiskal\s*belgi|фискал[ьн]*\s*признак|fiskal|фискал)\s*[:№#]?\s*(\d{8,16})/i)
+        || s.match(/\b(\d{12})\b/);
+      if (fb) out.fiscalSign = fb[1];
+    }
+    if (!out.paidAt) {
+      const when =
+        s.match(/(\d{1,2}[.\-/]\d{1,2}[.\-/]\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?)/)
+        || s.match(/(\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(?::\d{2})?)/)
+        || s.match(/(\d{14})/);
+      if (when) out.paidAt = when[1];
+    }
     return (out.terminalId || out.receiptNo || out.fiscalSign) ? out : null;
   },
 
@@ -1803,8 +1868,39 @@ const VMCheks = {
         setTimeout(() => this.applyManualPaste(), 0);
       });
       mPaste.addEventListener('input', () => {
-        if (String(mPaste.value || '').length > 24) this.applyManualPaste();
+        if (String(mPaste.value || '').length > 16) this.applyManualPaste();
       });
+    }
+    const mOcrBtn = document.getElementById('chek-m-ocr-btn');
+    const mOcrFile = document.getElementById('chek-m-ocr-file');
+    if (mOcrBtn && mOcrFile && !mOcrBtn._vmBound) {
+      mOcrBtn._vmBound = true;
+      mOcrBtn.onclick = () => { mOcrFile.value = ''; mOcrFile.click(); };
+      mOcrFile.onchange = async () => {
+        const f = mOcrFile.files && mOcrFile.files[0];
+        if (!f) return;
+        this.setManualStatus('Rasmdan matn o‘qilmoqda (OCR)…', 'busy');
+        try {
+          const dataUrl = await new Promise((res, rej) => {
+            const rd = new FileReader();
+            rd.onload = () => res(rd.result);
+            rd.onerror = () => rej(new Error('Rasm o‘qilmadi'));
+            rd.readAsDataURL(f);
+          });
+          const text = await this.ocrPaperText(dataUrl);
+          if (!text || !text.trim()) {
+            this.setManualStatus('Rasmdan matn chiqmadi — yorug‘roq surat oling yoki qo‘lda yozing', 'bad');
+            return;
+          }
+          if (mPaste) mPaste.value = text.trim().slice(0, 600);
+          const ok = this.applyManualPaste();
+          if (!ok) {
+            this.setManualStatus('Matn o‘qildi, lekin Chek № / FB / FM ajralmadi — pastdagi matndan ko‘rib to‘ldiring', 'bad');
+          }
+        } catch (err) {
+          this.setManualStatus((err && err.message) || 'OCR xato', 'bad');
+        }
+      };
     }
     const pClose = document.getElementById('chek-paper-close');
     const pDone = document.getElementById('chek-paper-done');
@@ -2867,16 +2963,52 @@ const VMCheks = {
     } else if (term && !String(term.value || '').trim() && paperTerm) {
       term.value = paperTerm;
     }
+    this.renderManualTermChips();
     this.setManualStatus(paperTerm
-      ? ('Chek № + FB yozing. Terminal: ' + paperTerm + ' (shu qog‘oz). Eng yaxshisi — QR.')
-      : (hintTerm
-        ? 'Faqat Chek № + FB. Topilmasa qog‘ozdagi Terminal (14 belgi). Eng yaxshisi — QR.'
-        : 'Faqat Chek № + FB. Topilmasa qog‘ozdagi Terminal (14 belgi). Eng yaxshisi — QR.'));
+      ? ('Chek № + FB (yoki faqat Chek № + FM) yozing. Terminal: ' + paperTerm)
+      : 'Chek № + FB yoki Chek № + FM/Terminal yozing (pastdan zapravka tanlash mumkin).');
     if (modal) {
       modal.classList.add('open');
       modal.setAttribute('aria-hidden', 'false');
     }
     setTimeout(() => { if (rno) rno.focus(); }, 50);
+  },
+
+  renderManualTermChips() {
+    const box = document.getElementById('chek-m-term-chips');
+    if (!box) return;
+    const pool = this.knownTerminalPool().concat(this.fleetTerminalSeeds());
+    const seen = {};
+    const names = {};
+    (this.items || []).forEach((r) => {
+      if (r && r.terminalId && r.merchant && !names[r.terminalId]) {
+        names[r.terminalId] = String(r.merchant).replace(/["«»]/g, '').trim().slice(0, 18);
+      }
+    });
+    const list = [];
+    pool.forEach((t) => {
+      t = String(t || '').replace(/\s+/g, '').toUpperCase().trim();
+      if (!this.isOfdTerminal(t) || seen[t]) return;
+      seen[t] = 1;
+      list.push(t);
+    });
+    if (!list.length) {
+      box.innerHTML = '';
+      return;
+    }
+    box.innerHTML = list.slice(0, 6).map((t) => {
+      const nm = names[t] ? (' · ' + this.esc(names[t])) : '';
+      return `<button type="button" class="btn btn-light" data-m-term="${this.esc(t)}" style="font-size:11px;padding:3px 8px;border-radius:999px;">${this.esc(t.slice(0, 4))}…${this.esc(t.slice(-4))}${nm}</button>`;
+    }).join('');
+    box.querySelectorAll('[data-m-term]').forEach((btn) => {
+      btn.onclick = () => {
+        const term = document.getElementById('chek-m-term');
+        if (term) {
+          term.value = btn.getAttribute('data-m-term') || '';
+          term.focus();
+        }
+      };
+    });
   },
 
   closeManual() {
@@ -2893,27 +3025,23 @@ const VMCheks = {
     this.applyManualPaste();
     let receiptNo = String(((document.getElementById('chek-m-rno') || {}).value) || '').replace(/\s+/g, '').trim();
     let fiscalSign = String(((document.getElementById('chek-m-fb') || {}).value) || '').replace(/\s+/g, '').trim();
-    let terminalId = String(((document.getElementById('chek-m-term') || {}).value) || '').replace(/\s+/g, '').trim();
+    let terminalId = String(((document.getElementById('chek-m-term') || {}).value) || '').replace(/\s+/g, '').toUpperCase().trim();
     let when = String(((document.getElementById('chek-m-when') || {}).value) || '').trim();
-    if (terminalId && !this.isOfdTerminal(terminalId)) terminalId = '';
-    // Sana chalkashadi — tozalanadi; FM saqlanadi (shu chek terminali bo‘lishi mumkin)
-    const whenEl0 = document.getElementById('chek-m-when');
-    if (whenEl0) whenEl0.value = '';
     if (!receiptNo) {
       this.setManualStatus('Chek № ni yozing', 'bad');
       this.toast('Chek № ni yozing');
       return;
     }
-    if (!fiscalSign) {
-      this.setManualStatus('FB raqamini yozing', 'bad');
-      this.toast('FB raqamini yozing');
+    if (!fiscalSign && !terminalId) {
+      this.setManualStatus('FB (fiskal belgi) YOKI FM/Terminal ni yozing', 'bad');
+      this.toast('FB yoki FM/Terminal ni yozing');
       return;
     }
     this.setManualStatus('OFD dan to‘liq chek qidirilmoqda…', 'busy');
     this._busy = true;
     this.flash();
-    const keep = { receiptNo, fiscalSign, terminalId, when: '' };
-    const pool = this.knownTerminalPool().slice(0, 12);
+    const keep = { receiptNo, fiscalSign, terminalId, when };
+    const pool = this.knownTerminalPool().slice(0, 16);
     if (this.paperItem && this.paperItem.terminalId) pool.unshift(this.paperItem.terminalId);
 
     const applyHit = (d) => {
@@ -2969,15 +3097,15 @@ const VMCheks = {
     };
 
     try {
-      // 1) Brauzer Soliq (parallel terminallar)
-      let clientHit = await this.lookupManualClient(receiptNo, fiscalSign, terminalId, pool);
+      // 1) Brauzer Soliq (parallel terminallar + sana + qisman FM)
+      let clientHit = await this.lookupManualClient(receiptNo, fiscalSign, terminalId, pool, when);
       if (clientHit) {
         this.setManualStatus('Topildi — saqlanmoqda…', 'busy');
         const d = await saveClientHit(clientHit);
         if (applyHit(d)) return;
       }
 
-      // 2) Server zaxira (qisqa)
+      // 2) Server zaxira
       this.setManualStatus('Server orqali qidirilmoqda…', 'busy');
       const d2 = await vmApi('/api/office/cheks/scan', {
         method: 'POST',
@@ -2985,17 +3113,22 @@ const VMCheks = {
           plate: this.openPlate,
           manualLookup: true,
           receiptNo,
-          fiscalSign,
+          fiscalSign: fiscalSign || undefined,
           terminalId: terminalId || undefined,
           fm: terminalId || undefined,
-          knownTerminals: pool.concat(this.fleetTerminalSeeds()).slice(0, 16)
+          paidAt: when || undefined,
+          knownTerminals: pool.concat(this.fleetTerminalSeeds()).slice(0, 18)
         }),
         timeoutMs: 20000
       });
       if (applyHit(d2)) return;
 
       let err = (d2 && d2.error) || 'OFD topilmadi. Chek № + FB ni qog‘ozdan tekshiring. Eng yaxshisi — QR skaner.';
-      if (d2 && d2.needFm) {
+      if (d2 && d2.pending) {
+        err = d2.error;
+      } else if (this._ofdPendingSeen) {
+        err = 'OFD da chek hali shakllanmoqda (terminal «' + this._ofdPendingSeen + '» tasdiqlandi). 2–5 daqiqadan keyin «OFD dan topish» ni qayta bosing.';
+      } else if (d2 && d2.needFm) {
         err = 'Terminal kerak: qog‘ozdagi Terminal (14 belgi LG…/VG…) ni yozing — «PAX» emas.';
       }
       this.setManualStatus(err, 'bad');
@@ -3008,7 +3141,7 @@ const VMCheks = {
     } catch (e) {
       let msg = (e && e.message) || 'OFD qidiruv xato';
       if (/sekin|abort|timeout/i.test(msg)) {
-        msg = 'Aloqa uzildi. QR skaner yoki Terminal (14 belgi) bilan qayta urinib ko‘ring.';
+        msg = 'Server javobi kechikdi (OFD qidiruvi vaqtida tugamadi). 1 daqiqadan keyin «OFD dan topish» ni qayta bosing.';
       }
       this.setManualStatus(msg, 'bad');
       this.toast(msg);

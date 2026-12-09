@@ -136,7 +136,7 @@ HTML_CANONICAL = {
 }
 
 # Deploy/kesh tekshiruvi — /api/health da ko'rinadi
-VM_BUILD = "m176"
+VM_BUILD = "m177"
 
 # Login brute-force himoya (IP bo'yicha)
 _LOGIN_FAILS = {}
@@ -3132,7 +3132,13 @@ class OfficeStore:
             body.get("manualLookup")
             or (
                 not str(body.get("qr") or "").strip()
-                and (body.get("receiptNo") or body.get("fiscalSign") or body.get("fb"))
+                and (
+                    body.get("receiptNo")
+                    or body.get("fiscalSign")
+                    or body.get("fb")
+                    or body.get("terminalId")
+                    or body.get("fm")
+                )
             )
         )
         if want_manual:
@@ -3160,7 +3166,6 @@ class OfficeStore:
                 if (
                     chekmod.is_ofd_terminal(term)
                     and rno
-                    and fb
                     and ofd_parsed.get("ofdOk")
                     and chekmod._has_amount(ofd_parsed.get("amount"))
                 ):
@@ -3179,18 +3184,16 @@ class OfficeStore:
                     }
             if not built:
                 body_lookup = dict(body)
-                body_lookup.pop("paidAt", None)
-                body_lookup.pop("stamp", None)
-                body_lookup.pop("paymentDate", None)
-                body_lookup.pop("when", None)
                 body_lookup.pop("ofd", None)
                 built = chekmod.lookup_manual_chek(
-                    body_lookup, known_terminals=known[:12], timeout=3, max_tries=8
+                    body_lookup, known_terminals=known[:16], timeout=3, max_tries=20, budget_sec=8.0
                 )
         else:
             built = chekmod.build_chek_record(body, body, fetch_ofd=False)
         if not built.get("ok"):
             err = built.get("error") or "QR o'qilmadi"
+            if built.get("pending"):
+                return None, {"error": err, "needFm": False, "pending": True}
             if built.get("needFm"):
                 return None, {"error": err, "needFm": True}
             return None, err
@@ -8226,6 +8229,7 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
                         "ok": False,
                         "error": err.get("error") or "Xato",
                         "needFm": bool(err.get("needFm")),
+                        "pending": bool(err.get("pending")),
                         "sandbox": True,
                     })
                     return
