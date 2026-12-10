@@ -211,28 +211,40 @@ body.app-body { font-family: var(--sans); color: var(--ink); font-size: 13px; ba
 
 /* ── Yuk chiqishi nazorati ── */
 .dep-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 18px;
+  align-items: center;
   margin-bottom: 12px; padding: 12px 16px;
   background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
   border-left: 4px solid var(--accent);
 }
 .dep-card.is-bad { border-left-color: var(--bad); }
 .dep-card.is-ok { border-left-color: var(--ok); }
-.dep-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.dep-left { min-width: 0; }
+.dep-h { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .dep-kicker { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-.dep-title { margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; font-weight: 700; color: var(--ink); }
-.dep-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.dep-title { margin-top: 0; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; font-weight: 700; color: var(--ink); }
+.dep-pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
 .dep-pill::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .dep-pill.t-bad { background: #fef2f2; color: var(--bad); }
 .dep-pill.t-ok { background: #ecfdf5; color: var(--ok); }
 .dep-pill.t-warn { background: #fffbeb; color: var(--warn); }
 .dep-pill.t-mute { background: #f1f5f9; color: var(--muted); }
-.dep-sub { margin-top: 3px; font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
-.dep-stats { display: flex; gap: 8px; flex-wrap: wrap; }
-.dep-stat { min-width: 86px; padding: 7px 11px; border-radius: 10px; background: var(--soft); border: 1px solid var(--line); text-align: center; }
-.dep-stat i { display: block; font-style: normal; font-size: 8.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
-.dep-stat b { display: block; margin-top: 3px; font: 700 14.5px/1.1 var(--mono); color: var(--ink); }
+.dep-sub { margin-top: 0; font-size: 11.5px; color: var(--muted); font-family: var(--mono); }
+.dep-stats { display: grid; grid-template-columns: repeat(2, minmax(96px, 1fr)); gap: 6px; align-self: center; }
+.dep-stat { min-width: 86px; padding: 6px 10px; border-radius: 10px; background: var(--soft); border: 1px solid var(--line); text-align: center; }
+.dep-stat i { display: block; font-style: normal; font-size: 8.5px; font-weight: 700; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); }
+.dep-stat b { display: block; margin-top: 2px; font: 700 14px/1.1 var(--mono); color: var(--ink); }
 .dep-stat.is-bad b { color: var(--bad); }
-.dep-cal { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 5px; margin-top: 12px; }
+.dep-cal { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 5px; margin-top: 8px; }
+@media (max-width: 900px) {
+  .dep-card { grid-template-columns: 1fr; }
+  .dep-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+@media (max-width: 560px) {
+  .dep-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .dc {
   display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 2px 5px;
   border: 1px solid var(--line); border-radius: 9px; background: #fff; cursor: pointer;
@@ -633,28 +645,28 @@ body.app-body { font-family: var(--sans); color: var(--ink); font-size: 13px; ba
   </section>
 
   <section class="dep-card" id="dep-card" hidden aria-live="polite">
-    <div class="dep-h">
-      <div>
-        <div class="dep-kicker" id="dep-kicker">Yuk chiqishi nazorati</div>
+    <div class="dep-left">
+      <div class="dep-h">
+        <div class="dep-kicker" id="dep-kicker">Yuk chiqishi</div>
         <div class="dep-title" id="dep-title">—</div>
         <div class="dep-sub" id="dep-sub"></div>
       </div>
-      <div class="dep-stats" id="dep-stats"></div>
+      <div class="dep-cal" id="dep-cal"></div>
+      <div class="dep-legend">
+        <span><i style="background:#f1faf4;border-color:#cfe9d9"></i>O'z vaqtida</span>
+        <span><i style="background:#fdecea;border-color:#f5c2c0"></i>Kech chiqqan</span>
+        <span><i style="background:#b42318;border-color:#b42318"></i>Umuman chiqmagan</span>
+        <span><i style="background:#f1f3f6"></i>Uzrli</span>
+        <span><i class="lg-note"></i>Izoh bor</span>
+      </div>
+      <div class="dep-detail" id="dep-detail"></div>
+      <form class="dep-edit" id="dep-edit" hidden>
+        <textarea id="dep-note" maxlength="300" placeholder="Admin izohi: sabab, ko'rsatma..."></textarea>
+        <label><input type="checkbox" id="dep-exc"> Uzrli — oylik hisobga kirmaydi</label>
+        <button type="submit" id="dep-save">Izohni saqlash</button>
+      </form>
     </div>
-    <div class="dep-cal" id="dep-cal"></div>
-    <div class="dep-legend">
-      <span><i style="background:#f1faf4;border-color:#cfe9d9"></i>O'z vaqtida</span>
-      <span><i style="background:#fdecea;border-color:#f5c2c0"></i>Kech chiqqan</span>
-      <span><i style="background:#b42318;border-color:#b42318"></i>Umuman chiqmagan</span>
-      <span><i style="background:#f1f3f6"></i>Uzrli</span>
-      <span><i class="lg-note"></i>Izoh bor</span>
-    </div>
-    <div class="dep-detail" id="dep-detail"></div>
-    <form class="dep-edit" id="dep-edit" hidden>
-      <textarea id="dep-note" maxlength="300" placeholder="Admin izohi: sabab, ko'rsatma..."></textarea>
-      <label><input type="checkbox" id="dep-exc"> Uzrli — oylik hisobga kirmaydi</label>
-      <button type="submit" id="dep-save">Izohni saqlash</button>
-    </form>
+    <div class="dep-stats" id="dep-stats"></div>
   </section>
 
   <section class="card">
