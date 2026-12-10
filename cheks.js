@@ -1738,8 +1738,11 @@ const VMCheks = {
           ? 'FM noto‘g‘ri yoki qisqa. Qog‘ozdagi FM (14 belgi, LG…/VG…/YZ…) bilan qayta kiriting — shunda JAMI to‘liq tushadi.'
           : (r.ofdNote || 'OFD dan to‘liq chek olinmoqda. FM to‘g‘ri bo‘lsa o‘zi tushadi.')
       )}</div>`;
+    const dupBanner = (!forPreview && this.paperFromScan && this.paperDup)
+      ? `<div class="chek-card-alert" style="margin:0 0 10px;text-align:center;font-weight:700;">⚠ Bu chek oldinroq o‘tgan — tizimga qo‘shgansiz${r.plate ? (' (' + this.esc(r.plate) + ')') : ''}</div>`
+      : '';
     const saved = (!forPreview && this.paperFromScan)
-      ? `<div class="chek-p-ok">${this.paperDup ? 'Bu chek avval saqlangan' : 'Yangi chek · monitorga tushdi'}</div>`
+      ? `<div class="chek-p-ok">${this.paperDup ? 'Bu chek oldinroq o‘tgan — tizimga qo‘shgansiz' : 'Yangi chek · monitorga tushdi'}</div>`
       : '';
     const amtVal = r.amount != null && r.amount !== '' && Number.isFinite(Number(r.amount))
       ? String(Math.round(Number(r.amount))) : '';
@@ -1810,7 +1813,7 @@ const VMCheks = {
         </div>`
       : '';
     const confirmed = r.ofdOk || (r.amount != null && r.amount !== '');
-    return `
+    return `${dupBanner}
       <div class="chek-uz">
         <div class="chek-uz-brand">${this.esc(r.cardType || r.payMethod || 'UZCARD')}</div>
         ${merchant ? `<div class="chek-uz-mer">${this.esc(merchant)}</div>` : ''}
@@ -3322,7 +3325,7 @@ const VMCheks = {
         this.highlightId = d.item.id;
         this.rememberTerminal(this.openPlate, d.item.terminalId);
         this.openPaper(d.item, true, !!d.duplicate);
-        this.toast('Topildi: ' + (this.money(d.item.amount) || d.item.merchant || 'chek'));
+        this.toast(d.duplicate ? 'Bu chek oldinroq o‘tgan — tizimga qo‘shgansiz' : ('Topildi: ' + (this.money(d.item.amount) || d.item.merchant || 'chek')));
         return true;
       }
       if (d && d.item && d.item.ofdPending) {
@@ -3334,7 +3337,7 @@ const VMCheks = {
         this.highlightId = d.item.id;
         if (d.item.terminalId) this.rememberTerminal(this.openPlate, d.item.terminalId);
         this.openPaper(d.item, true, !!d.duplicate);
-        this.toast(d.duplicate ? 'Bu chek avval saqlangan (OFD kutilmoqda)' : 'Saqlandi (OFD kutilmoqda) — Soliq chiqarganda o‘zi to‘ldiradi');
+        this.toast(d.duplicate ? 'Bu chek oldinroq o‘tgan — tizimga qo‘shgansiz' : 'Saqlandi (OFD kutilmoqda) — Soliq chiqarganda o‘zi to‘ldiradi');
         return true;
       }
       return false;
@@ -3636,7 +3639,7 @@ const VMCheks = {
           this.kickPending();
         }
       } else {
-        this.toast(d.duplicate ? 'Bu chek avval saqlangan' : 'Chek saqlandi');
+        this.toast(d.duplicate ? 'Bu chek oldinroq o‘tgan — tizimga qo‘shgansiz' : 'Chek saqlandi');
       }
     } catch (e) {
       this.toast(e.message || 'Chek saqlanmadi');
