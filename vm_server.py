@@ -3766,6 +3766,35 @@ class OfficeStore:
             "remaining": remaining,
         }
 
+    def cheks_refresh_pending(self, limit=5, gap_sec=300):
+        """Fon tekshiruvi: OFD da hali shakllanmagan (OFD kutilmoqda) cheklarni qayta o‘qiydi.
+        Sahifa ochiq bo‘lmasa ham, Soliq chekni chiqargach summalar o‘zi to‘ladi.
+        Har chek uchun gap_sec dan tez-tez so‘ralmaydi."""
+        now = time.time()
+        with self.lock:
+            pend = [
+                dict(r)
+                for r in self.cheks_list()
+                if isinstance(r, dict) and r.get("id") and r.get("ofdPending") and not r.get("ofdOk")
+            ]
+        pend.sort(key=lambda r: _CHEKS_PENDING_LAST.get(str(r.get("id")), 0))
+        done = 0
+        for r in pend:
+            if done >= max(1, int(limit or 5)):
+                break
+            rid = str(r.get("id"))
+            if now - _CHEKS_PENDING_LAST.get(rid, 0) < gap_sec:
+                continue
+            _CHEKS_PENDING_LAST[rid] = now
+            done += 1
+            try:
+                row, _err = self.cheks_refresh(rid)
+                if isinstance(row, dict) and row.get("ofdOk"):
+                    print("[cheks-pending] OFD tasdiqladi:", rid, row.get("receiptNo"))
+            except Exception as e:
+                print("[cheks-pending]", rid, e)
+        return done
+
     def log_activity(self, who, name="", role="", cat="tizim", act="", detail="", ip=""):
         try:
             with self.lock:
@@ -8935,6 +8964,8 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
 GPS_SYNC_INTERVAL = int(os.environ.get("GPS_SYNC_INTERVAL", "300"))
 GEOZONE_BOOTSTRAP_DELAY_SEC = int(os.environ.get("GEOZONE_BOOTSTRAP_DELAY_SEC", "90"))
 _gps_worker_started = False
+_cheks_worker_started = False
+_CHEKS_PENDING_LAST = {}
 _gps_sync_lock = threading.Lock()
 _gps_sync_lock_until = 0.0
 _driver_refresh_at = {}
@@ -9060,6 +9091,25 @@ def start_gps_worker(office, base_dir):
     threading.Thread(target=loop, daemon=True, name="gps-sync").start()
 
 
+def start_cheks_worker(office):
+    """OFD kutilmoqda cheklari uchun fon tekshiruvi (sahifa yopiq bo‘lsa ham ishlaydi)."""
+    global _cheks_worker_started
+    if is_serverless() or _cheks_worker_started:
+        return
+    _cheks_worker_started = True
+
+    def loop():
+        time.sleep(60)
+        while True:
+            try:
+                office.cheks_refresh_pending(limit=5, gap_sec=300)
+            except Exception as e:
+                print("[cheks-pending loop]", e)
+            time.sleep(60)
+
+    threading.Thread(target=loop, daemon=True, name="cheks-pending").start()
+
+
 _app_initialized = False
 _app_init_lock = threading.Lock()
 
@@ -9118,6 +9168,7 @@ def init_app(base_dir=None):
         seed_gps_from_env(OFFICE)
         if not is_serverless():
             start_gps_worker(OFFICE, base_dir)
+            start_cheks_worker(OFFICE)
 
             def bootstrap_geozones():
                 # Restartdan keyingi birinchi sahifa yuklanishi bilan CPU talashmasin
