@@ -3188,6 +3188,21 @@ class OfficeStore:
                 built = chekmod.lookup_manual_chek(
                     body_lookup, known_terminals=known[:16], timeout=3, max_tries=20, budget_sec=8.0
                 )
+            # Agar Soliq hali shakllantirmagan bo'lsa (48 soatgacha) va 3 ta aniq fiskal maydon bor bo'lsa:
+            # «OFD kutilmoqda» sifatida saqlaymiz — fon rejimida avtomatik to'ldiriladi
+            if not built.get("ok") and body.get("allowPending"):
+                term_p = str(body.get("terminalId") or body.get("fm") or body.get("terminal") or "").strip().upper()
+                rno_p = str(body.get("receiptNo") or body.get("paymentNo") or "").strip()
+                fb_p = str(body.get("fiscalSign") or body.get("fb") or "").strip()
+                stamp_p = str(body.get("paidAt") or body.get("stamp") or "").strip()
+                if chekmod.is_ofd_terminal(term_p) and rno_p and fb_p:
+                    parsed_p = chekmod.build_ofd_url(term_p, rno_p, stamp_p, fb_p)
+                    if parsed_p.get("ok"):
+                        built = chekmod.build_chek_record(parsed_p["qr"], body, fetch_ofd=False)
+                        if built.get("ok") and built.get("rec"):
+                            built["rec"]["ofdPending"] = True
+                            built["rec"]["ofdOk"] = False
+                            built["rec"]["ofdNote"] = "OFD da chek hali shakllanmoqda (48 soatgacha). Soliq chiqarganda tizim o‘zi to‘ldiradi."
         else:
             built = chekmod.build_chek_record(body, body, fetch_ofd=False)
         if not built.get("ok"):
@@ -3198,8 +3213,8 @@ class OfficeStore:
                 return None, {"error": err, "needFm": True}
             return None, err
         row = built["rec"]
-        # Qo‘lda: faqat OFD tasdiqlagan to‘liq chek saqlanadi — soxta «kutilmoqda» yo‘q
-        if want_manual and not row.get("ofdOk"):
+        # Qo‘lda: allowPending bo'lmasa faqat OFD tasdiqlagan to‘liq chek saqlanadi
+        if want_manual and not row.get("ofdOk") and not body.get("allowPending"):
             return None, {
                 "error": (
                     "OFD dan to‘liq chek olinmadi. Qog‘ozdagi FM (14 belgi) ni tekshirib "

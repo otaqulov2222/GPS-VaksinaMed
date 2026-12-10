@@ -3325,12 +3325,16 @@ const VMCheks = {
         this.toast('Topildi: ' + (this.money(d.item.amount) || d.item.merchant || 'chek'));
         return true;
       }
-      if (d && d.item && d.duplicate && d.item.ofdOk) {
+      if (d && d.item && d.item.ofdPending) {
         this.closeManual();
+        this.beep();
         this.applyItems([d.item].concat(Array.isArray(d.items) ? d.items : []));
         this.render();
-        this.openPaper(d.item, true, true);
-        this.toast('Bu chek avval saqlangan');
+        this.selectedId = String(d.item.id);
+        this.highlightId = d.item.id;
+        if (d.item.terminalId) this.rememberTerminal(this.openPlate, d.item.terminalId);
+        this.openPaper(d.item, true, !!d.duplicate);
+        this.toast(d.duplicate ? 'Bu chek avval saqlangan (OFD kutilmoqda)' : 'Saqlandi (OFD kutilmoqda) — Soliq chiqarganda o‘zi to‘ldiradi');
         return true;
       }
       return false;
@@ -3385,6 +3389,7 @@ const VMCheks = {
           terminalId: terminalId || undefined,
           fm: terminalId || undefined,
           paidAt: when || undefined,
+          allowPending: !!(this.isOfdTerminal(terminalId) && receiptNo && fiscalSign),
           knownTerminals: pool.concat(this.fleetTerminalSeeds()).slice(0, 18)
         }),
         timeoutMs: 20000
