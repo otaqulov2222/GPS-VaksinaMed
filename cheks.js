@@ -1323,13 +1323,12 @@ const VMCheks = {
             <em class="font-mono">${this.esc(plate)}</em>
           </span>
         </div>
-        <div class="chek-stats">
-          <div class="chek-stat"><span>${this.esc(title)} · cheklar</span><b>${st.monthCount}</b></div>
-          <div class="chek-stat"><span>${this.esc(title)} · summa</span><b>${this.money(st.monthSum) || '0 so‘m'}</b></div>
+        <div class="chek-stats chek-stats-one">
+          <div class="chek-stat"><span>${this.esc(title)} · ${st.monthCount} chek</span><b>${this.money(st.monthSum) || '0 so‘m'}</b></div>
         </div>
         <div class="chek-actions-col">
-          <button type="button" class="btn btn-gold chek-add-btn" id="chek-add">QR skaner — kamera o‘zi o‘qiydi</button>
-          <button type="button" class="btn btn-outline chek-manual-btn" id="chek-manual-open">Qo‘lda kiritish — Chek № / FB</button>
+          <button type="button" class="btn btn-gold chek-add-btn" id="chek-add">QR skaner</button>
+          <button type="button" class="btn btn-outline chek-manual-btn" id="chek-manual-open">Qo‘lda kiritish</button>
         </div>
       </div>
       <div class="chek-workspace">

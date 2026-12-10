@@ -2436,11 +2436,11 @@ body.page-chek.page-chek-car .chek-period {
 }
 body.page-chek .chek-car-toolbar {
   display: grid;
-  grid-template-columns: minmax(170px, .95fr) minmax(210px, 1.15fr) minmax(210px, 1fr);
+  grid-template-columns: minmax(170px, auto) minmax(170px, 1fr) auto;
   gap: 12px;
-  align-items: stretch;
+  align-items: center;
   margin-bottom: 16px;
-  padding: 14px;
+  padding: 12px 14px;
   background: #fff;
   border: 1px solid var(--line);
   border-radius: 16px;
@@ -2453,24 +2453,26 @@ body.page-chek .chek-car-toolbar > * { min-width: 0; }
 body.page-chek .chek-car-toolbar .chek-car-head { padding: 0; }
 body.page-chek .chek-car-toolbar .chek-stats {
   margin: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: 1fr;
 }
-body.page-chek .chek-car-toolbar .chek-stat { min-width: 0; }
-body.page-chek .chek-car-toolbar .chek-stat b { font-size: clamp(14px, 1.3vw, 18px); }
+body.page-chek .chek-car-toolbar .chek-stat { min-width: 0; padding: 10px 14px; }
+body.page-chek .chek-car-toolbar .chek-stat b { font-size: clamp(15px, 1.3vw, 18px); }
 body.page-chek .chek-car-toolbar .chek-actions-col {
-  align-self: stretch;
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+  gap: 8px;
   min-width: 0;
 }
 body.page-chek .chek-car-toolbar .chek-add-btn,
 body.page-chek .chek-car-toolbar .chek-manual-btn {
   margin: 0;
-  flex: 1;
-  min-width: 0;
-  height: auto;
-  min-height: 44px;
-  padding: 8px 12px;
-  white-space: normal;
-  line-height: 1.25;
+  flex: 0 0 auto;
+  min-width: 132px;
+  height: 46px;
+  padding: 0 16px;
+  white-space: nowrap;
+  line-height: 1.2;
   text-align: center;
 }
 body.page-chek .chek-workspace {
@@ -4127,7 +4129,7 @@ input, select, textarea { max-width: 100%; }
 <script src="map-geozones.js?v=7"></script>
 <script src="app-m96.js?v=m159"></script>
 <script src="office.js?v=m145"></script>
-<script src="cheks.js?v=53"></script>
+<script src="cheks.js?v=54"></script>
 
 <!-- Og'ir kutubxonalar: DOMContentLoaded dan KEYIN (defer emas — defer bootni sekinlatardi) -->
 <script>
