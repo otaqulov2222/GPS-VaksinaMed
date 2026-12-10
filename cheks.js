@@ -389,6 +389,7 @@ const VMCheks = {
       });
       const data = await res.json().catch(() => null);
       if (!data || typeof data !== 'object') return null;
+      if (data.message) this._ofdLastMsg = String(data.message).trim();
       if (/shakllan/i.test(String(data.message || ''))) this._ofdPendingSeen = term;
       if (!(this.ofdAmountOf(data) > 0)) return null;
       return { ofd: data, terminalId: term, stamp, receiptNo: payno, fiscalSign: sign };
@@ -451,6 +452,7 @@ const VMCheks = {
   /** Brauzerdan Soliq OFD — parallel terminal urinishlari */
   async lookupManualClient(receiptNo, fiscalSign, terminalId, pool, when) {
     this._ofdPendingSeen = null;
+    this._ofdLastMsg = '';
     const t0 = Date.now();
     const DEADLINE_MS = 7000; // server qidiruviga joy qolsin (klient timeout 20s)
     const exactTerm = this.isOfdTerminal(terminalId) ? terminalId : '';
@@ -3394,6 +3396,9 @@ const VMCheks = {
         err = d2.error;
       } else if (this._ofdPendingSeen) {
         err = 'OFD da chek hali shakllanmoqda (terminal «' + this._ofdPendingSeen + '» tasdiqlandi). 2–5 daqiqadan keyin «OFD dan topish» ni qayta bosing.';
+      } else if (this.isOfdTerminal(terminalId)) {
+        const ofdTxt = this._ofdLastMsg ? (' (OFD: ' + this._ofdLastMsg + ')') : '';
+        err = 'OFD da «' + terminalId + '» + Chek № ' + receiptNo + ' topilmadi' + ofdTxt + '. Qog‘ozdagi FM, Chek №, FB va sana-vaqtni tekshiring.';
       } else if (d2 && d2.needFm) {
         err = 'Terminal kerak: qog‘ozdagi Terminal (14 belgi LG…/VG…) ni yozing — «PAX» emas.';
       }

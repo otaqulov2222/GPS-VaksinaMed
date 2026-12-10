@@ -872,7 +872,7 @@ def lookup_manual_chek(fields, known_terminals=None, timeout=5, max_tries=36, bu
             "Yoki shu qog‘ozdagi Terminal (14 belgi). «PAX A-930» — KKM, Terminal emas."
         ),
         "tries": tries,
-        "needFm": True,
+        "needFm": not user_exact,
     }
 
 
