@@ -211,13 +211,13 @@ body.app-body { font-family: var(--sans); color: var(--ink); font-size: 13px; ba
 
 /* ── Yuk chiqishi nazorati ── */
 .dep-card {
-  margin-bottom: 14px; padding: 15px 18px;
-  background: #fff; border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow);
+  margin-bottom: 12px; padding: 12px 16px;
+  background: #fff; border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow);
   border-left: 4px solid var(--accent);
 }
 .dep-card.is-bad { border-left-color: var(--bad); }
 .dep-card.is-ok { border-left-color: var(--ok); }
-.dep-h { display: flex; justify-content: space-between; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
+.dep-h { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .dep-kicker { font-size: 10px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
 .dep-title { margin-top: 4px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 15px; font-weight: 700; color: var(--ink); }
 .dep-pill { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; }
@@ -1600,18 +1600,14 @@ function paintDeparture() {
   const tone = depTone(day);
   box.hidden = false;
   box.className = 'dep-card' + (tone === 'late' || tone === 'none' ? ' is-bad' : tone === 'ok' ? ' is-ok' : '');
-  document.getElementById('dep-kicker').textContent = `Yuk chiqishi nazorati · muddat ${data.rule.deadline} gacha ofis/sklad hududidan chiqish`;
+  document.getElementById('dep-kicker').textContent = `Yuk chiqishi (${data.rule.deadline} gacha)`;
   const pillCls = { late: 't-bad', none: 't-bad', ok: 't-ok', warn: 't-warn' }[tone] || 't-mute';
-  const label = day ? (day.label + (day.excused ? ' · uzrli' : '')) : "Bu kun uchun ma'lumot yo'q";
+  const label = day ? (day.label + (day.excused ? ' · uzrli' : '')) : "Ma'lumot yo'q";
   const extra = day && day.status === 'late' ? ` <span class="dep-pill t-bad" style="font-weight:600">+${depLateTxt(day.lateMin)}</span>`
     : (day && day.status === 'waiting' ? ` <span class="dep-pill t-bad" style="font-weight:600">${depLateTxt(day.lateMin)} o'tdi</span>` : '');
   document.getElementById('dep-title').innerHTML = `<span class="dep-pill ${pillCls}">${esc(label)}</span>${extra}`;
   const subParts = [];
-  if (day) {
-    if (day.arriveAt) subParts.push('Hududga kelgan ' + day.arriveAt);
-    else if (day.overnight) subParts.push('Tundan beri hududda');
-    if (day.departAt) subParts.push('Chiqqan ' + day.departAt);
-  }
+  if (day && day.departAt) subParts.push('Chiqqan: ' + day.departAt);
   document.getElementById('dep-sub').textContent = subParts.join(' · ');
   const stat = (k, v, bad) => `<div class="dep-stat${bad ? ' is-bad' : ''}"><i>${k}</i><b>${esc(v)}</b></div>`;
   document.getElementById('dep-stats').innerHTML =
