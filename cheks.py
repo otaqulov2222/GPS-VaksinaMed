@@ -751,13 +751,16 @@ def lookup_manual_chek(fields, known_terminals=None, timeout=5, max_tries=36, bu
             "error": "FM/Terminal 14 belgi bo‘lishi kerak (masalan LG420230610919) yoki oxirgi raqamlari bazada bo‘lishi kerak.",
             "needFm": True,
         }
-    # Tartib: foydalanuvchi FM → expanded → park seed → known
-    ordered = []
-    for t in ([term_in] if user_exact else []) + list(expanded) + list(seeds):
-        t = _clean_id(t)
-        if is_ofd_terminal(t) and t not in ordered:
-            ordered.append(t)
-    terminals = ordered[:16]
+    # Tartib: foydalanuvchi to'liq 14 belgili FM yozgan bo'lsa FAQAT o'sha terminal tekshiriladi
+    if user_exact:
+        terminals = [term_in]
+    else:
+        ordered = []
+        for t in list(expanded) + list(seeds):
+            t = _clean_id(t)
+            if is_ofd_terminal(t) and t not in ordered:
+                ordered.append(t)
+        terminals = ordered[:16]
     if not terminals:
         return {
             "ok": False,

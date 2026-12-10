@@ -453,9 +453,23 @@ const VMCheks = {
     this._ofdPendingSeen = null;
     const t0 = Date.now();
     const DEADLINE_MS = 7000; // server qidiruviga joy qolsin (klient timeout 20s)
-    const terms = this.expandTerminalCandidatesClient(terminalId, pool);
+    const exactTerm = this.isOfdTerminal(terminalId) ? terminalId : '';
+    const terms = exactTerm ? [exactTerm] : this.expandTerminalCandidatesClient(terminalId, pool);
     const stamps = this.stampCandidatesManual(when);
-    // Parallel: 5 tadan batch — tezroq
+    // 1. Aniq terminal bo'lsa: avval FB bilan, topilmasa FB siz ham tekshiramiz (1 raqam xato o'qilgan bo'lishi mumkin)
+    if (exactTerm) {
+      for (let s = 0; s < stamps.length; s++) {
+        if (Date.now() - t0 > DEADLINE_MS) break;
+        const hit = await this.fetchOfdAt(exactTerm, receiptNo, stamps[s], fiscalSign);
+        if (hit && hit.ofd) return hit;
+        if (fiscalSign && Date.now() - t0 < DEADLINE_MS) {
+          const hitNoFb = await this.fetchOfdAt(exactTerm, receiptNo, stamps[s], '');
+          if (hitNoFb && hitNoFb.ofd) return hitNoFb;
+        }
+      }
+      return null;
+    }
+    // 2. Terminal to'liq bo'lmasa: parallel 5 tadan batch
     for (let s = 0; s < stamps.length; s++) {
       if (Date.now() - t0 > DEADLINE_MS) break;
       const stamp = stamps[s];
