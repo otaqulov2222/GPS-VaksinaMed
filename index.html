@@ -2435,8 +2435,8 @@ body.page-chek.page-chek-car .chek-period {
   grid-row: 1 / span 8;
 }
 body.page-chek .chek-car-toolbar {
-  display: grid;
-  grid-template-columns: minmax(170px, auto) minmax(170px, 1fr) auto;
+  display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   align-items: center;
   margin-bottom: 16px;
@@ -2447,30 +2447,31 @@ body.page-chek .chek-car-toolbar {
   box-shadow: 0 10px 28px rgba(11, 31, 58, .05);
   box-sizing: border-box;
   max-width: 100%;
-  overflow: hidden;
 }
 body.page-chek .chek-car-toolbar > * { min-width: 0; }
-body.page-chek .chek-car-toolbar .chek-car-head { padding: 0; }
+body.page-chek .chek-car-toolbar .chek-car-head { padding: 0; flex: 0 0 auto; }
 body.page-chek .chek-car-toolbar .chek-stats {
   margin: 0;
-  grid-template-columns: 1fr;
+  flex: 0 0 auto;
+  display: block;
 }
-body.page-chek .chek-car-toolbar .chek-stat { min-width: 0; padding: 10px 14px; }
-body.page-chek .chek-car-toolbar .chek-stat b { font-size: clamp(15px, 1.3vw, 18px); }
+body.page-chek .chek-car-toolbar .chek-stat { min-width: 0; padding: 9px 16px; }
+body.page-chek .chek-car-toolbar .chek-stat b { font-size: 17px; white-space: nowrap; }
 body.page-chek .chek-car-toolbar .chek-actions-col {
+  margin-left: auto;
   display: flex;
   flex-direction: row;
-  align-items: stretch;
+  align-items: center;
   gap: 8px;
-  min-width: 0;
+  flex: 0 0 auto;
 }
 body.page-chek .chek-car-toolbar .chek-add-btn,
 body.page-chek .chek-car-toolbar .chek-manual-btn {
   margin: 0;
+  width: auto;
   flex: 0 0 auto;
-  min-width: 132px;
-  height: 46px;
-  padding: 0 16px;
+  height: 44px;
+  padding: 0 18px;
   white-space: nowrap;
   line-height: 1.2;
   text-align: center;
