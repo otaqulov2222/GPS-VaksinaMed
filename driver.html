@@ -48,14 +48,14 @@ body.app-body { font-family: var(--sans); color: var(--ink); font-size: 13px; ba
 /* ── Sarlavha (mashina + haydovchi + sana + jonli holat) ── */
 .hero {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) minmax(290px, 370px);
-  gap: 20px;
+  grid-template-columns: auto minmax(0, 1fr) minmax(260px, 340px);
+  gap: 16px;
   align-items: center;
-  padding: 18px 20px;
-  margin-bottom: 14px;
-  border-radius: 18px;
+  padding: 14px 18px;
+  margin-bottom: 12px;
+  border-radius: 16px;
   background:
-    radial-gradient(90% 120% at 100% 0%, rgba(37, 99, 235, 0.07) 0%, rgba(37, 99, 235, 0) 60%),
+    radial-gradient(90% 120% at 100% 0%, rgba(37, 99, 235, 0.06) 0%, rgba(37, 99, 235, 0) 60%),
     linear-gradient(135deg, #ffffff 0%, #f8fbff 100%);
   border: 1px solid var(--line);
   border-top: 3px solid var(--accent);
@@ -64,9 +64,9 @@ body.app-body { font-family: var(--sans); color: var(--ink); font-size: 13px; ba
   overflow: hidden;
 }
 .hero-car {
-  width: 164px; height: 102px;
+  width: 128px; height: 84px;
   display: flex; align-items: center; justify-content: center;
-  border-radius: 14px;
+  border-radius: 12px;
   background: linear-gradient(180deg, #f8fafc 0%, #eef2f6 100%);
   border: 1px solid var(--line);
   overflow: hidden;
@@ -136,14 +136,15 @@ body.app-body { font-family: var(--sans); color: var(--ink); font-size: 13px; ba
 .hero-meta { font-size: 10.5px; color: var(--muted); font-family: var(--mono); line-height: 1.4; }
 
 /* ── KPI ── */
-.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+.kpis { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-bottom: 12px; }
 .kpi {
   position: relative; background: #fff;
-  border: 1px solid var(--line); border-radius: var(--radius);
-  padding: 14px 16px; box-shadow: var(--shadow);
+  border: 1px solid var(--line); border-radius: 14px;
+  padding: 12px 14px; box-shadow: var(--shadow);
   overflow: hidden; min-width: 0;
   transition: transform .15s ease, box-shadow .15s ease;
 }
+#att-strip { display: none !important; }
 .kpi:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(15, 23, 42, .07); }
 .kpi::before { content: ""; position: absolute; left: 0; top: 0; right: 0; height: 3px; background: var(--accent); }
 .kpi.is-score::before { background: #059669; }
@@ -509,10 +510,14 @@ body.app-body { font-family: var(--sans); color: var(--ink); font-size: 13px; ba
   .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (max-width: 760px) {
-  .wrap { padding: 12px 12px 24px; }
-  .hero { grid-template-columns: 1fr; gap: 14px; padding: 14px; }
-  .hero-car { width: 100%; height: 132px; }
-  .kpis { grid-template-columns: 1fr 1fr; }
+  .wrap { padding: 10px 10px 22px; }
+  .hero { grid-template-columns: auto minmax(0, 1fr); gap: 10px 12px; padding: 12px; }
+  .hero-car { width: 84px; height: 64px; border-radius: 10px; }
+  .hero-name { font-size: 18px; }
+  .hero-tags { gap: 6px; margin-top: 6px; }
+  .hero-side { grid-column: 1 / -1; gap: 7px; }
+  .kpis { grid-template-columns: 1fr 1fr; gap: 8px; }
+  .kpis .kpi { padding: 10px 12px; }
   .kpis .kpi:first-child { grid-column: 1 / -1; }
   .att-strip { grid-template-columns: auto minmax(0, 1fr); }
   .att-times, .att-go { grid-column: 1 / -1; }
@@ -737,7 +742,7 @@ body.app-body { font-family: var(--sans); color: var(--ink); font-size: 13px; ba
 
 <script src="uz-latin.js?v=5"></script>
 <script src="fleet-data.js?v=20"></script>
-<script src="auth.js?v=49"></script>
+<script src="auth.js?v=50"></script>
 <script src="map-tiles.js?v=8"></script>
 <script src="map-route.js?v=8"></script>
 <script src="map-telemetry.js?v=5"></script>
