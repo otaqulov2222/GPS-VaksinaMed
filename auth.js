@@ -153,6 +153,24 @@ function vmApplyRoleNav(user) {
         }
     });
 
+    if (drv) {
+        document.querySelectorAll('.nav-rail .nav-links').forEach((nav) => {
+            nav.querySelectorAll('a[href="/"], a[href="/index.html"], a[href="/fuel"], a[href="/fuel.html"], a[href="/live"], a[href="/live.html"], a[href="/admin"], a[href="/admin.html"], a[href="/audit"]').forEach((a) => {
+                a.remove();
+            });
+            if (!nav.querySelector('a[href="/driver"], a[href="/driver.html"], #nav-driver')) {
+                const kab = document.createElement('a');
+                kab.href = '/driver';
+                kab.id = 'nav-driver';
+                kab.className = 'nav-link';
+                kab.textContent = 'Kabinet';
+                const firstLink = nav.querySelector('a.nav-link');
+                if (firstLink) nav.insertBefore(kab, firstLink);
+                else nav.appendChild(kab);
+            }
+        });
+    }
+
     // Eski id lar (profile/index)
     ['nav-vhk', 'nav-fuel', 'btn-admin-panel', 'link-vhk', 'link-fuel', 'link-admin'].forEach((id) => {
         const el = document.getElementById(id);
