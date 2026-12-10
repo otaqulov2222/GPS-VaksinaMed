@@ -1081,6 +1081,14 @@ const VMCheks = {
     if (live) live.textContent = this.lastPing;
   },
 
+  isDriverUser() {
+    return !!(window.VM_USER && window.VM_USER.role === 'driver');
+  },
+
+  driverPlate() {
+    return String((window.VM_USER && window.VM_USER.car) || '').trim();
+  },
+
   renderPeriodBar(ym, day) {
     const host = document.getElementById('chek-period');
     if (!host) return;
@@ -1139,7 +1147,7 @@ const VMCheks = {
           <div class="chek-cal-selected-acts" style="flex-wrap:wrap;gap:6px">
             <button type="button" class="btn btn-light btn-sm" id="chek-period-now">Bugun</button>
             <button type="button" class="btn btn-outline btn-sm" id="chek-cal-month" ${day ? '' : 'disabled'}>Butun oy</button>
-            <button type="button" class="btn btn-outline btn-sm" id="chek-refresh-all" style="flex:1 1 100%" title="Eski cheklarni Soliq OFD dan qayta tekshirish (karta va GPS)">OFD yangilash</button>
+            ${this.isDriverUser() ? '' : '<button type="button" class="btn btn-outline btn-sm" id="chek-refresh-all" style="flex:1 1 100%" title="Eski cheklarni Soliq OFD dan qayta tekshirish (karta va GPS)">OFD yangilash</button>'}
           </div>
         </div>
       </div>`;
@@ -1188,6 +1196,10 @@ const VMCheks = {
           <b>${this.money(all.monthSum) || '0 so‘m'}</b>
           <em>${this.esc(label)}</em>
         </div>`;
+    }
+    if (this.isDriverUser()) {
+      const dp = this.driverPlate();
+      if (dp) this.openPlate = dp;
     }
     const open = this.openPlate;
     document.body.classList.toggle('page-chek-car', !!open);
@@ -1276,11 +1288,12 @@ const VMCheks = {
         <p>Chapdagi ro‘yxatdan chekni bosing — bu yerda fiskal qog‘oz ko‘rinishi ochiladi.</p>
       </div>`;
     }
+    const isDrv = this.isDriverUser();
     return `<div class="chek-paper chek-paper-inline">${this.paperHtml(row, true)}</div>
       <div class="chek-preview-actions">
         <button type="button" class="btn btn-gold chek-act-pdf" data-id="${this.esc(row.id)}">PDF yuklab olish</button>
-        <button type="button" class="btn btn-outline chek-act-edit" data-id="${this.esc(row.id)}">Tahrirlash</button>
-        <button type="button" class="btn btn-outline chek-act-del" data-id="${this.esc(row.id)}">O‘chirish</button>
+        ${isDrv ? '' : `<button type="button" class="btn btn-outline chek-act-edit" data-id="${this.esc(row.id)}">Tahrirlash</button>
+        <button type="button" class="btn btn-outline chek-act-del" data-id="${this.esc(row.id)}">O‘chirish</button>`}
       </div>`;
   },
 
@@ -1299,8 +1312,9 @@ const VMCheks = {
     const rows = list.length
       ? `<ul class="chek-list">${list.map(r => this.miniHtml(r)).join('')}</ul>`
       : `<div class="chek-empty">${this.esc(title)} uchun chek yo‘q. Boshqa kun/oy tanlang yoki QR / qo‘lda kiritish bilan qo‘shing.</div>`;
+    const isDrv = this.isDriverUser();
     view.innerHTML = `
-      <button type="button" class="chek-back" id="chek-back">← Mashinalar</button>
+      ${isDrv ? '' : '<button type="button" class="chek-back" id="chek-back">← Mashinalar</button>'}
       <div class="chek-car-toolbar">
         <div class="chek-car-head">
           <span class="fb-thumb${minfo ? ' cls-' + minfo.cls : ''}">${photo}</span>
@@ -1357,8 +1371,8 @@ const VMCheks = {
       </button>
       <div class="chek-mini-acts">
         <button type="button" class="chek-act chek-act-pdf" data-id="${id}">PDF</button>
-        <button type="button" class="chek-act chek-act-edit" data-id="${id}">Tahrirlash</button>
-        <button type="button" class="chek-act chek-act-del" data-id="${id}">O‘chirish</button>
+        ${this.isDriverUser() ? '' : `<button type="button" class="chek-act chek-act-edit" data-id="${id}">Tahrirlash</button>
+        <button type="button" class="chek-act chek-act-del" data-id="${id}">O‘chirish</button>`}
       </div>
     </li>`;
   },
@@ -1926,6 +1940,7 @@ const VMCheks = {
     board.addEventListener('click', (e) => {
       const back = e.target.closest('#chek-back');
       if (back) {
+        if (this.isDriverUser()) return;
         this.openPlate = '';
         this.selectedId = '';
         this.render();

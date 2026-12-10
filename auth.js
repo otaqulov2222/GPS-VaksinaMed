@@ -109,11 +109,12 @@ function vmGatePage(user) {
     const onDriver = /\/driver(\.html)?$/.test(path);
     const onProfile = /\/profile(\.html)?$/.test(path);
     const onAttendance = /\/(attendance|davomat)(\.html)?$/.test(path);
+    const onChek = /\/chek(\.html)?\/?$/.test(path);
     const onLogin = /\/login(\.html)?$/.test(path);
     if (onLogin) return;
     if (vmIsDriver(user)) {
-        // Haydovchi: kabinet + profil + davomat
-        if (!onDriver && !onProfile && !onAttendance) location.replace('/driver');
+        // Haydovchi: kabinet + profil + davomat + o'z cheklari
+        if (!onDriver && !onProfile && !onAttendance && !onChek) location.replace('/driver');
         return;
     }
     if (onDriver && !vmCanViewOps(user)) {
@@ -395,11 +396,11 @@ function vmEnsureChekNav() {
 
     document.querySelectorAll('.nav-rail .nav-links').forEach((nav) => {
         let link = nav.querySelector('a[href="/chek"], a[href="/chek.html"], #nav-chek');
-        if (drv || (!staff && window.VM_USER)) {
+        if (!staff && !drv && window.VM_USER) {
             if (link) link.remove();
             return;
         }
-        if (!staff && !window.VM_USER) {
+        if (!staff && !drv && !window.VM_USER) {
             if (link) {
                 link.classList.add('staff-only');
                 link.setAttribute('hidden', 'hidden');
@@ -409,17 +410,18 @@ function vmEnsureChekNav() {
         if (!link) {
             link = document.createElement('a');
             link.href = '/chek';
-            link.className = 'nav-link staff-only';
+            link.className = drv ? 'nav-link' : 'nav-link staff-only';
             link.id = 'nav-chek';
             link.textContent = 'Chek';
-            const panel = nav.querySelector('#btn-admin-panel, a[href="/admin"], a[href="/admin.html"], a[href="admin.html"]');
-            if (panel) panel.insertAdjacentElement('afterend', link);
+            const anchor = nav.querySelector('#btn-admin-panel, a[href="/admin"], a[href="/admin.html"], a[href="admin.html"], #nav-davomat, a[href="/attendance"]');
+            if (anchor) anchor.insertAdjacentElement('afterend', link);
             else nav.appendChild(link);
         } else {
             link.textContent = 'Chek';
             link.href = '/chek';
             link.id = link.id || 'nav-chek';
-            link.classList.add('staff-only');
+            if (drv) link.classList.remove('staff-only');
+            else link.classList.add('staff-only');
         }
         link.removeAttribute('hidden');
         link.style.display = '';

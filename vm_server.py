@@ -2892,6 +2892,12 @@ class OfficeStore:
     def cheks_public(self):
         return self._cheks_pub_entry()["items"]
 
+    def cheks_public_for_plate(self, plate):
+        want = compact_plate(plate)
+        if not want:
+            return []
+        return [r for r in self.cheks_public() if isinstance(r, dict) and compact_plate(r.get("plate")) == want]
+
     def cheks_public_etag(self):
         ent = self._cheks_pub_entry()
         return ent["items"], ent["etag"]
@@ -6418,7 +6424,7 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             if not sess:
                 self.redirect("/login")
                 return
-            if is_driver(sess):
+            if is_driver(sess) and path != "/chek":
                 self.redirect("/driver")
                 return
             if path == "/fuel":
@@ -6577,12 +6583,13 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
                 "a.removeAttribute('hidden');a.style.display='';a.style.visibility='visible';"
                 "a.classList.toggle('on',/(^|\\/)live(\\.html)?$/.test(location.pathname||''));"
                 "var c=nav.querySelector('a[href=\"/chek\"],#nav-chek');"
-                "if(drv||(u&&!staff)){if(c)c.remove();}"
+                "if(u&&!staff&&!drv){if(c)c.remove();}"
                 "else if(u){if(!c){c=document.createElement('a');c.href='/chek';c.id='nav-chek';"
-                "c.className='nav-link staff-only';c.textContent='Chek';"
-                "var p=nav.querySelector('#btn-admin-panel,a[href=\"/admin\"]');"
+                "c.className=drv?'nav-link':'nav-link staff-only';c.textContent='Chek';"
+                "var p=nav.querySelector('#btn-admin-panel,a[href=\"/admin\"],#nav-davomat,a[href=\"/attendance\"]');"
                 "if(p)p.insertAdjacentElement('afterend',c);else nav.appendChild(c);}"
-                "c.href='/chek';c.textContent='Chek';c.classList.add('staff-only');"
+                "c.href='/chek';c.textContent='Chek';"
+                "if(drv)c.classList.remove('staff-only');else c.classList.add('staff-only');"
                 "c.removeAttribute('hidden');c.style.display='';c.style.visibility='visible';"
                 "c.classList.toggle('on',/(^|\\/)chek\\/?$/.test(location.pathname||''));}"
                 "var au=nav.querySelector('a[href=\"/audit\"],#nav-audit');"
@@ -7255,8 +7262,15 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             return
 
         if path == "/api/office/cheks":
-            sess = self.require_ops_read()
+            sess = self.require_user()
             if not sess:
+                return
+            if is_driver(sess):
+                items = OFFICE.cheks_public_for_plate(sess.get("car") or "")
+                self.send_json({"ok": True, "sandbox": True, "monitor": True, "driver": True, "items": items})
+                return
+            if not can_ops_read(sess):
+                self.send_json({"ok": False, "error": "Ruxsat yo'q"}, 403)
                 return
             items, etag = OFFICE.cheks_public_etag()
             if self.if_none_match(etag):
@@ -7267,7 +7281,7 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
 
         if path == "/api/office/cheks/qr":
             # OFD QR PNG — tashqi CDN kerak emas (preview/modal)
-            sess = self.require_ops_read()
+            sess = self.require_user()
             if not sess:
                 return
             raw = ""
@@ -8250,20 +8264,30 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
             sess = self.require_user()
             if not sess:
                 return
-            if self.deny_driver_write(sess):
+            if is_viewer(sess):
+                self.send_json({"ok": False, "error": "Kuzatuvchi faqat ko'ra oladi — o'zgartirish mumkin emas"}, 403)
                 return
+            drv_mode = is_driver(sess)
+            if drv_mode:
+                plate = str(sess.get("car") or "").strip()
+                if not plate:
+                    self.send_json({"ok": False, "error": "Sizga mashina biriktirilmagan"}, 400)
+                    return
+            else:
+                plate = body.get("plate") or body.get("car") or ""
             row, err = OFFICE.cheks_add(
-                body.get("plate") or body.get("car") or "",
+                plate,
                 body,
                 sess.get("username") or "",
             )
+            ret_items = OFFICE.cheks_public_for_plate(plate) if drv_mode else OFFICE.cheks_public()
             if err == "duplicate":
                 self.send_json({
                     "ok": True,
                     "sandbox": True,
                     "duplicate": True,
                     "item": OFFICE._chek_pub(row),
-                    "items": OFFICE.cheks_public(),
+                    "items": ret_items,
                 })
                 return
             if err:
@@ -8279,20 +8303,34 @@ class VaksinamedHandler(SimpleHTTPRequestHandler):
                     return
                 self.send_json({"ok": False, "error": err, "sandbox": True, "needFm": False})
                 return
-            self.send_json({"ok": True, "sandbox": True, "item": OFFICE._chek_pub(row), "items": OFFICE.cheks_public()})
+            self.send_json({"ok": True, "sandbox": True, "item": OFFICE._chek_pub(row), "items": ret_items})
             return
 
         if path == "/api/office/cheks/refresh":
             sess = self.require_user()
             if not sess:
                 return
-            if self.deny_driver_write(sess):
+            if is_viewer(sess):
+                self.send_json({"ok": False, "error": "Kuzatuvchi faqat ko'ra oladi — o'zgartirish mumkin emas"}, 403)
                 return
+            drv_mode = is_driver(sess)
+            if drv_mode:
+                want_p = compact_plate(sess.get("car") or "")
+                rid = str(body.get("id") or "").strip()
+                own = any(
+                    str(x.get("id") or "") == rid and compact_plate(x.get("plate")) == want_p
+                    for x in OFFICE.cheks_list()
+                    if isinstance(x, dict)
+                )
+                if not own:
+                    self.send_json({"ok": False, "error": "Faqat o'z chekingizni yangilashingiz mumkin"}, 403)
+                    return
             row, err = OFFICE.cheks_refresh(body.get("id"), body.get("ofd"))
             if err:
                 self.send_json({"ok": False, "error": err, "sandbox": True}, 400)
                 return
-            self.send_json({"ok": True, "sandbox": True, "item": OFFICE._chek_pub(row), "items": OFFICE.cheks_public()})
+            ret_items = OFFICE.cheks_public_for_plate(sess.get("car") or "") if drv_mode else OFFICE.cheks_public()
+            self.send_json({"ok": True, "sandbox": True, "item": OFFICE._chek_pub(row), "items": ret_items})
             return
 
         if path == "/api/office/cheks/refresh-all":
